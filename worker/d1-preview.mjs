@@ -9,13 +9,13 @@ export default {
     const { pathname } = new URL(request.url);
     if (pathname === "/api/health") {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
-      if (!env.DB) return json({ environment: "preview", binding_present: false, d1_connected: false, migration_complete: false }, 503);
+      if (!env.DB) return json({ environment: "preview", revision: "classes-d1-v2", binding_present: false, d1_connected: false, migration_complete: false }, 503);
       try {
         const result = await env.DB.prepare("SELECT 1 AS ok").first();
         const connected = result?.ok === 1;
-        return json({ environment: "preview", binding_present: true, d1_connected: connected, migration_complete: false }, connected ? 200 : 503);
+        return json({ environment: "preview", revision: "classes-d1-v2", binding_present: true, d1_connected: connected, migration_complete: false }, connected ? 200 : 503);
       } catch {
-        return json({ environment: "preview", binding_present: true, d1_connected: false, migration_complete: false }, 503);
+        return json({ environment: "preview", revision: "classes-d1-v2", binding_present: true, d1_connected: false, migration_complete: false }, 503);
       }
     }
     if (pathname.startsWith("/api/auth/")) return auth(request, env);
