@@ -1,0 +1,22 @@
+const json = (data, status = 200) => Response.json(data, {
+  status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
+});
+
+export default {
+  async fetch(request, env) {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/api/health") {
+      if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
+      if (!env.DB) return json({ environment: "preview", binding_present: false, d1_connected: false, migration_complete: false }, 503);
+      try {
+        const result = await env.DB.prepare("SELECT 1 AS ok").first();
+        const connected = result?.ok === 1;
+        return json({ environment: "preview", binding_present: true, d1_connected: connected, migration_complete: false }, connected ? 200 : 503);
+      } catch {
+        return json({ environment: "preview", binding_present: true, d1_connected: false, migration_complete: false }, 503);
+      }
+    }
+    if (pathname === "/api" || pathname.startsWith("/api/")) return json({ error: "api_not_migrated" }, 404);
+    return env.ASSETS.fetch(request);
+  }
+};
