@@ -1,26 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
-
-if (!supabaseUrl || !supabaseAnonKey) {
-  throw new Error(
-    "As variáveis VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY não foram configuradas."
-  );
-}
-
-export const supabase = createClient(
-  supabaseUrl,
-  supabaseAnonKey,
-  {
-    db: {
-      schema: "ebd",
-    },
-
-    auth: {
-      persistSession: true,
-      autoRefreshToken: true,
-      detectSessionInUrl: true,
-    },
-  }
-);
+// Temporary type-compatible boundary for modules not yet migrated.
+// No requests to Supabase or any external host are allowed.
+export const supabase = createClient(window.location.origin, "migration-preview-disabled", {
+  db: { schema: "ebd" },
+  auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: "ebd-d1-legacy-disabled" },
+  global: { fetch: async () => new Response(JSON.stringify({message:"Funcionalidade ainda em migração para Cloudflare D1.",code:"NOT_MIGRATED"}), {status:503,headers:{"Content-Type":"application/json"}}) },
+});
