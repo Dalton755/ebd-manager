@@ -50,14 +50,8 @@ export class AuthService {
       "ebd_convite_igreja_id"
     );
 
-    return await supabase.auth.signInWithOAuth({
-      provider: "google",
-
-      options: {
-        redirectTo:
-          `${window.location.origin}/login`,
-      },
-    });
+    window.location.assign('/api/auth/google');
+    return { error: null };
 
   }
 
@@ -72,7 +66,8 @@ export class AuthService {
       this.SESSION_KEY
     );
 
-    await supabase.auth.signOut();
+    const response = await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    if (!response.ok) throw new Error('Não foi possível encerrar a sessão.');
 
   }
 
