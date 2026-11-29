@@ -10,7 +10,7 @@ const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").r
 const random = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
 const digest = async str => b64url(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(str))));
 const redirect = (location,cookies=[]) => {const headers=new Headers({"Location":location,"Cache-Control":"no-store","Referrer-Policy":"no-referrer"}); for(const c of cookies) headers.append("Set-Cookie",c); return new Response(null,{status:303,headers});};
-async function getSession(req,env) {
+export async function getSession(req,env) {
   const token=readCookie(req,SESSION);
   if(!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   return env.DB.prepare("SELECT u.id,u.email,u.nome,u.foto_url,u.created_at FROM sessoes s JOIN usuarios u ON u.id=s.usuario_id WHERE s.token_hash=? AND s.expira_em>? AND u.ativo=1").bind(await digest(token),new Date().toISOString()).first();
