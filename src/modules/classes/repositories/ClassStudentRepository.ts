@@ -90,26 +90,11 @@ export class ClassStudentRepository {
   }
 
 
-  static async contarAlunos(
-    classeId: string
-  ) {
-
-    const { count, error } = await supabase
-      .schema("ebd")
-      .from("pessoas")
-      .select("*", {
-        count: "exact",
-        head: true,
-      })
-      .eq("classe_id", classeId)
-      .eq("perfil", "ALUNO")
-      .eq("ativo", true);
-
-    if (error) {
-      throw error;
-    }
-
-    return count ?? 0;
+  static async contarAlunos(classeId: string) {
+    const response=await fetch("/api/classes/"+encodeURIComponent(classeId)+"/student-count",{credentials:"same-origin",cache:"no-store"});
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.error || "Erro ao contar alunos.");
+    return Number(data.count);
   }
 
 }
