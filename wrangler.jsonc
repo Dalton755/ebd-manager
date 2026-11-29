@@ -20,5 +20,6 @@
       "migrations_dir": "d1/migrations"
     }
   ],
-  "previews": {}
+  "previews": {},
+  "workers_dev": true
 }
