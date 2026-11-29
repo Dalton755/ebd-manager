@@ -1,3 +1,4 @@
+import { classes } from "./classes-preview.mjs";
 import { auth } from "./auth-preview.mjs";
 const json = (data, status = 200) => Response.json(data, {
   status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
@@ -18,6 +19,7 @@ export default {
       }
     }
     if (pathname.startsWith("/api/auth/")) return auth(request, env);
+    if (pathname === "/api/classes" || pathname.startsWith("/api/classes/")) return classes(request, env);
     if (pathname === "/api" || pathname.startsWith("/api/")) return json({ error: "api_not_migrated" }, 404);
     return env.ASSETS.fetch(request);
   }
