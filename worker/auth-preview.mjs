@@ -1,0 +1,72 @@
+const ORIGIN = "https://ebd-manager-d1-preview.rochadalton00.workers.dev";
+const CALLBACK = ORIGIN + "/api/auth/google-callback";
+const SESSION = "__Host-ebd_session";
+const OAUTH = "__Host-ebd_oauth";
+const DAY = 86400;
+const json = (body, status = 200, headers = {}) => Response.json(body, {status, headers: {"Cache-Control":"no-store","X-Content-Type-Options":"nosniff", ...headers}});
+const cookie = (name, value, age) => name+"="+value+"; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age="+age;
+const readCookie = (req,name) => (req.headers.get("Cookie") || "").split(";").map(s=>s.trim()).find(s=>s.startsWith(name+"="))?.slice(name.length+1) || "";
+const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const random = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
+const digest = async str => b64url(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(str))));
+const redirect = (location,cookies=[]) => {const headers=new Headers({"Location":location,"Cache-Control":"no-store","Referrer-Policy":"no-referrer"}); for(const c of cookies) headers.append("Set-Cookie",c); return new Response(null,{status:303,headers});};
+async function getSession(req,env) {
+  const token=readCookie(req,SESSION);
+  if(!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
+  return env.DB.prepare("SELECT u.id,u.email,u.nome,u.foto_url FROM sessoes s JOIN usuarios u ON u.id=s.usuario_id WHERE s.token_hash=? AND s.expira_em>? AND u.ativo=1").bind(await digest(token),new Date().toISOString()).first();
+}
+export async function auth(req,env) {
+  const url=new URL(req.url);
+  if(url.origin!==ORIGIN) return json({error:"invalid_origin"},403);
+  if(!env.DB) return json({error:"database_unavailable"},503);
+  try {
+    if(url.pathname==="/api/auth/session" && req.method==="GET") {
+      const user=await getSession(req,env);
+      return json({authenticated:!!user,user:user||null});
+    }
+    if(url.pathname==="/api/auth/logout" && req.method==="POST") {
+      if(req.headers.get("Origin")!==ORIGIN) return json({error:"invalid_origin"},403);
+      const token=readCookie(req,SESSION);
+      if(/^[A-Za-z0-9_-]{43}$/.test(token)) await env.DB.prepare("DELETE FROM sessoes WHERE token_hash=?").bind(await digest(token)).run();
+      return json({success:true},200,{"Set-Cookie":cookie(SESSION,"",0)});
+    }
+    if(req.method!=="GET") return json({error:"method_not_allowed"},405);
+    if(url.pathname!=="/api/auth/google" && url.pathname!=="/api/auth/google-callback") return json({error:"not_found"},404);
+    if(!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return json({error:"google_not_configured"},503);
+    if(url.pathname==="/api/auth/google") {
+      const state=random(), verifier=random();
+      const params=new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,redirect_uri:CALLBACK,response_type:"code",scope:"openid email profile",state,code_challenge:await digest(verifier),code_challenge_method:"S256",prompt:"select_account"});
+      return redirect("https://accounts.google.com/o/oauth2/v2/auth?"+params,[cookie(OAUTH,state+"."+verifier,600)]);
+    }
+    const fail=(error,status=400)=>json({error},status,{"Set-Cookie":cookie(OAUTH,"",0)});
+    const [state,verifier]=readCookie(req,OAUTH).split(".");
+    if(!state || !verifier || url.searchParams.get("state")!==state) return fail("invalid_oauth_state");
+    const code=url.searchParams.get("code");
+    if(!code || url.searchParams.has("error")) return fail("google_login_cancelled");
+    const exchange=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({code,client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,redirect_uri:CALLBACK,grant_type:"authorization_code",code_verifier:verifier})});
+    if(!exchange.ok) return fail("google_token_exchange_failed",502);
+    const tokens=await exchange.json();
+    if(typeof tokens.access_token!=="string") return fail("google_token_missing",502);
+    const info=await fetch("https://openidconnect.googleapis.com/v1/userinfo",{headers:{Authorization:"Bearer "+tokens.access_token}});
+    if(!info.ok) return fail("google_userinfo_failed",502);
+    const profile=await info.json();
+    if(typeof profile.sub!=="string" || typeof profile.email!=="string" || profile.email_verified!==true) return fail("google_email_not_verified",403);
+    const email=profile.email.trim().toLowerCase();
+    let user=await env.DB.prepare("SELECT id,ativo FROM usuarios WHERE google_id=?").bind(profile.sub).first();
+    if(!user) {
+      const existing=await env.DB.prepare("SELECT id FROM usuarios WHERE email=?").bind(email).first();
+      if(existing) return fail("account_requires_manual_link",409);
+      const id=crypto.randomUUID();
+      await env.DB.prepare("INSERT INTO usuarios (id,google_id,email,nome,foto_url,ativo,ultimo_acesso) VALUES (?,?,?,?,?,1,?) ON CONFLICT(google_id) DO NOTHING").bind(id,profile.sub,email,String(profile.name||email).slice(0,200),typeof profile.picture==="string"?profile.picture:null,new Date().toISOString()).run();
+      user=await env.DB.prepare("SELECT id,ativo FROM usuarios WHERE google_id=?").bind(profile.sub).first();
+    }
+    if(!user || user.ativo!==1) return fail("account_disabled",403);
+    const now=new Date().toISOString(), expires=new Date(Date.now()+DAY*1000*7).toISOString();
+    const token=random();
+    const ops=[env.DB.prepare("UPDATE usuarios SET ultimo_acesso=? WHERE id=?").bind(now,user.id),env.DB.prepare("INSERT INTO sessoes (id,usuario_id,token_hash,expira_em) VALUES (?,?,?,?)").bind(crypto.randomUUID(),user.id,await digest(token),expires)];
+    const previous=readCookie(req,SESSION);
+    if(/^[A-Za-z0-9_-]{43}$/.test(previous)) ops.push(env.DB.prepare("DELETE FROM sessoes WHERE token_hash=?").bind(await digest(previous)));
+    await env.DB.batch(ops);
+    return redirect(ORIGIN+"/api/auth/session",[cookie(OAUTH,"",0),cookie(SESSION,token,DAY*7)]);
+  } catch {return json({error:"auth_unavailable"},503);}
+}
