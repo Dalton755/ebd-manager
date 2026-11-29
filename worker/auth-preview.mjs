@@ -13,7 +13,7 @@ const redirect = (location,cookies=[]) => {const headers=new Headers({"Location"
 async function getSession(req,env) {
   const token=readCookie(req,SESSION);
   if(!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
-  return env.DB.prepare("SELECT u.id,u.email,u.nome,u.foto_url FROM sessoes s JOIN usuarios u ON u.id=s.usuario_id WHERE s.token_hash=? AND s.expira_em>? AND u.ativo=1").bind(await digest(token),new Date().toISOString()).first();
+  return env.DB.prepare("SELECT u.id,u.email,u.nome,u.foto_url,u.created_at FROM sessoes s JOIN usuarios u ON u.id=s.usuario_id WHERE s.token_hash=? AND s.expira_em>? AND u.ativo=1").bind(await digest(token),new Date().toISOString()).first();
 }
 export async function auth(req,env) {
   const url=new URL(req.url);
@@ -23,6 +23,14 @@ export async function auth(req,env) {
     if(url.pathname==="/api/auth/session" && req.method==="GET") {
       const user=await getSession(req,env);
       return json({authenticated:!!user,user:user||null});
+    }
+    if(url.pathname==="/api/auth/profile" && req.method==="GET") {
+      const user=await getSession(req,env);
+      if(!user) return json({error:"not_authenticated"},401);
+      const pessoa=await env.DB.prepare("SELECT id,igreja_id,classe_id,nome,email,telefone,perfil,status,ativo,senha_temporaria,criado_em FROM pessoas WHERE user_id=?").bind(user.id).first();
+      const igreja=pessoa?.igreja_id ? await env.DB.prepare("SELECT id,nome,logo_url,modo_demo,demo_expira_em,ativa FROM igrejas WHERE id=?").bind(pessoa.igreja_id).first() : null;
+      if(pessoa && (pessoa.ativo!==1 || (pessoa.igreja_id && igreja?.ativa!==1))) pessoa.status="BLOQUEADO";
+      return json({user,pessoa:pessoa?{...pessoa,ativo:pessoa.ativo===1,senha_temporaria:pessoa.senha_temporaria===1}:null,igreja:igreja?{...igreja,modo_demo:igreja.modo_demo===1}:null});
     }
     if(url.pathname==="/api/auth/logout" && req.method==="POST") {
       if(req.headers.get("Origin")!==ORIGIN) return json({error:"invalid_origin"},403);
