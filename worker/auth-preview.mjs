@@ -75,6 +75,6 @@ export async function auth(req,env) {
     const previous=readCookie(req,SESSION);
     if(/^[A-Za-z0-9_-]{43}$/.test(previous)) ops.push(env.DB.prepare("DELETE FROM sessoes WHERE token_hash=?").bind(await digest(previous)));
     await env.DB.batch(ops);
-    return redirect(ORIGIN+"/api/auth/session",[cookie(OAUTH,"",0),cookie(SESSION,token,DAY*7)]);
+    return redirect(ORIGIN+"/login",[cookie(OAUTH,"",0),cookie(SESSION,token,DAY*7)]);
   } catch {return json({error:"auth_unavailable"},503);}
 }
