@@ -1,8 +1,3 @@
-import {
-    supabase,
-} from "@/shared/lib/supabase/client";
-
-
 export type ClassJoinResult = {
     pessoa: {
         id: string;
@@ -26,52 +21,10 @@ export type ClassJoinResult = {
 
 
 export class ClassAccessService {
-
-    static async entrar(
-        codigo: string
-    ): Promise<ClassJoinResult> {
-
-        const numero =
-            codigo.replace(
-                /\D/g,
-                ""
-            );
-
-
-        const {
-            data,
-            error,
-        } =
-            await supabase
-                .schema("ebd")
-                .rpc(
-                    "entrar_em_classe_por_codigo",
-                    {
-                        p_codigo:
-                            numero,
-                    }
-                );
-
-
-        if (error) {
-
-            throw new Error(
-                error.message ||
-                "Não foi possível entrar na classe."
-            );
-        }
-
-
-        if (!data) {
-
-            throw new Error(
-                "Não foi possível identificar a classe."
-            );
-        }
-
-
-        return (
-            data as ClassJoinResult
-        );
-    }
+ static async entrar(codigo:string):Promise<ClassJoinResult>{
+  const response=await fetch("/api/class-access/join",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({codigo:codigo.replace(/\D/g,"")})});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||"Não foi possível entrar na classe.");
+  return data as ClassJoinResult;
+ }
 }
