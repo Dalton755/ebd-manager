@@ -229,13 +229,13 @@ export function Sidebar({
                     <>
                         <div className="my-4 border-t border-[#E8DFD1]" />
 
-                        <MenuItem
+                        {pessoa?.perfil === "ADMIN" && <MenuItem
                             to="/administracao/aprovacoes"
                             icon={UserCog}
-                            label="Aprovação de usuários"
+                            label="Autorização"
                             permission="APROVAR_USUARIOS"
                             onNavigate={onNavigate}
-                        />
+                        />}
 
                         <PlanGuard recurso="SOLICITACOES_SENHA">
                             <MenuItem
