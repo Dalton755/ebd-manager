@@ -19,7 +19,7 @@ import { useAuth } from "@/modules/auth/hooks/useAuth";
 import { usePlan } from "@/shared/plans/usePlan";
 import { temPermissao } from "@/shared/auth/permissions";
 
-import { LessonService } from "../services/LessonService";
+import { HomeService } from "@/modules/home/services/HomeService";
 import { PresentationService } from "../services/PresentationService";
 
 import {
@@ -98,6 +98,9 @@ export function MinhasAulasPage() {
 
     const [loading, setLoading] =
         useState(true);
+
+    const [motivoPortal, setMotivoPortal] = useState<string|null>(null);
+    const [classeNome, setClasseNome] = useState<string|null>(null);
 
     const [erro, setErro] =
         useState<string | null>(null);
@@ -244,169 +247,17 @@ export function MinhasAulasPage() {
                     );
                 }
 
-                const trimestreAtivo =
-                    await LessonService.buscarTrimestreAtivo(
-                        igrejaId
-                    );
-
-                if (!trimestreAtivo) {
-                    setTrimestre(null);
-                    setAulas([]);
-                    return;
-                }
-
-                setTrimestre(trimestreAtivo);
-
-                const todasAsAulas =
-                    await LessonService.listarAulasDoTrimestre(
-                        trimestreAtivo.id
-                    );
-
-
-                const aulasAtivas =
-                    todasAsAulas.filter(
-                        (aula) =>
-                            !aula.cancelada
-                    );
-
-
-                let aulasParaExibir: Aula[] = [];
-
-                if (
-                    pessoa.perfil === "PROFESSOR" ||
-                    pessoa.perfil === "SUPERINTENDENTE" ||
-                    pessoa.perfil === "ADMIN"
-                ) {
-
-                    // PERFIS QUE PODEM MINISTRAR:
-                    // mostra somente as aulas em que a própria
-                    // pessoa está escalada como professor.
-                    aulasParaExibir =
-                        aulasAtivas
-                            .filter(
-                                (aula) =>
-                                    aula.professor_id === pessoa.id
-                            )
-                            .sort(
-                                (a, b) =>
-                                    a.numero - b.numero
-                            );
-
-                } else if (pessoa.perfil === "ALUNO") {
-
-                    // ALUNO:
-                    // mostra todas as aulas já realizadas
-                    // e também somente a próxima aula.
-
-                    const hoje = new Date();
-
-                    hoje.setHours(
-                        0,
-                        0,
-                        0,
-                        0
-                    );
-
-                    const aulasDaClasse =
-                        aulasAtivas.filter(
-                            (aula) =>
-                                aula.classe_id ===
-                                pessoa.classe_id
-                        );
-
-
-                    const aulasOrdenadas =
-                        [...aulasDaClasse].sort(
-                            (a, b) =>
-                                a.numero - b.numero
-                        );
-
-                    const aulasPassadas =
-                        aulasOrdenadas.filter(
-                            (aula) => {
-
-                                const dataAula =
-                                    new Date(
-                                        `${aula.data}T00:00:00`
-                                    );
-
-                                return dataAula < hoje;
-                            }
-                        );
-
-                    const proximaAula =
-                        aulasOrdenadas.find(
-                            (aula) => {
-
-                                const dataAula =
-                                    new Date(
-                                        `${aula.data}T00:00:00`
-                                    );
-
-                                return dataAula >= hoje;
-                            }
-                        );
-
-                    aulasParaExibir = [
-                        ...aulasPassadas,
-                        ...(proximaAula
-                            ? [proximaAula]
-                            : []),
-                    ];
-
-                }
-
-                setAulas(
-                    aulasParaExibir
-                );
-
-
-                /*
-                 * Carrega as apresentações somente
-                 * das aulas que aparecem nesta tela.
-                 *
-                 * O recurso também é protegido pelo
-                 * banco/RLS. Esta verificação evita
-                 * consultas desnecessárias para planos
-                 * que não possuem apresentações.
-                 */
-                if (
-                    possuiRecursoApresentacoes &&
-                    aulasParaExibir.length > 0
-                ) {
-
-                    const resultados =
-                        await Promise.all(
-                            aulasParaExibir.map(
-                                async (aula) => {
-
-                                    const apresentacao =
-                                        await PresentationService
-                                            .buscar(
-                                                aula.id
-                                            );
-
-                                    return [
-                                        aula.id,
-                                        apresentacao,
-                                    ] as const;
-                                }
-                            )
-                        );
-
-
-                    setApresentacoes(
-                        Object.fromEntries(
-                            resultados
-                        )
-                    );
-
-                } else {
-
-                    setApresentacoes(
-                        {}
-                    );
-                }
+                const portal = await HomeService.buscarPortal();
+                setTrimestre(portal.trimestre);
+                setMotivoPortal(portal.motivo);
+                setClasseNome(portal.classe?.nome ?? null);
+                const aulasParaExibir = pessoa.perfil === "ALUNO"
+                    ? portal.aulas
+                    : portal.aulas.filter(aula => aula.professor_id === pessoa.id);
+                setAulas(aulasParaExibir);
+                setApresentacoes(possuiRecursoApresentacoes
+                    ? Object.fromEntries(aulasParaExibir.map(aula => [aula.id, portal.apresentacoes[aula.id] ?? null]))
+                    : {});
 
             } catch (error) {
 
@@ -428,6 +279,8 @@ export function MinhasAulasPage() {
     }, [
         pessoa?.id,
         pessoa?.igreja_id,
+        pessoa?.classe_id,
+        pessoa?.perfil,
         possuiRecursoApresentacoes,
     ]);
 
@@ -587,7 +440,7 @@ export function MinhasAulasPage() {
 
                         <p className="text-sm text-slate-500">
                             {pessoa?.perfil === "ALUNO"
-                                ? "Aulas do trimestre atual"
+                                ? "Aulas do trimestre atual da sua classe"
                                 : "Aulas em que você está escalado"}
                         </p>
 
@@ -646,6 +499,7 @@ export function MinhasAulasPage() {
 
                                 <p className="text-sm font-semibold text-slate-700">
                                     {pessoa?.nome}
+                                {classeNome && <span className="block text-xs font-normal text-slate-500">{classeNome}</span>}
                                 </p>
 
                             </div>
@@ -700,7 +554,7 @@ export function MinhasAulasPage() {
 
                     <p className="mt-1 text-sm text-slate-500">
                         {pessoa?.perfil === "ALUNO"
-                            ? "Ainda não existem aulas disponíveis neste trimestre."
+                            ? motivoPortal === "sem_classe" ? "Seu cadastro não possui uma classe ativa. Procure a administração." : "Não existem aulas cadastradas para sua classe no trimestre ativo."
                             : "Você ainda não está escalado para ministrar nenhuma aula neste trimestre."}
                     </p>
 
