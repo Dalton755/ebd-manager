@@ -392,7 +392,7 @@ export function ClassTable({
 
               <div className="mt-5 flex flex-wrap gap-2">
 
-                <button
+                {onGerenciarAlunos && (<button
                   type="button"
                   onClick={() =>
                     onGerenciarAlunos?.(
@@ -403,7 +403,7 @@ export function ClassTable({
                 >
                   <Users size={17} />
                   Gerenciar alunos
-                </button>
+                </button>)}
 
 
                 {podeGerenciar && (
