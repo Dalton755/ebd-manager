@@ -1078,6 +1078,7 @@ export function ClassLessonsPage() {
         }
 
 
+        let dadosGravados: Aula | null = null;
         try {
 
             setSaving(
@@ -1085,6 +1086,10 @@ export function ClassLessonsPage() {
             );
 
 
+            // Check R2 before persisting a new lesson with a selected image.
+            if (imagemArquivo || aulaParaEditar?.imagem_path) {
+                await LessonImageService.verificarArmazenamento();
+            }
             const dadosAula = {
 
                 numero:
@@ -1171,6 +1176,7 @@ export function ClassLessonsPage() {
             }
 
 
+            dadosGravados = aulaSalva;
             if (
                 imagemRemovida &&
                 aulaSalva.imagem_path
@@ -1275,6 +1281,14 @@ export function ClassLessonsPage() {
             );
 
         } catch (error) {
+            if (dadosGravados) {
+                setAulaParaEditar({...dadosGravados, statusProfessor: dadosGravados.professor_id ? 'DEFINIDO' : 'PENDENTE'});
+                setFormularioEdicao({...formularioAtivo});
+                if (!aulaParaEditar) limparRascunho();
+                await carregarDados(true);
+                toast.error('Os dados da aula foram salvos. A imagem não foi salva; tente novamente sem criar outra aula.');
+                return;
+            }
 
             console.error(
                 error
