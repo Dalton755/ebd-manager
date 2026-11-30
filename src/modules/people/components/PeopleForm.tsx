@@ -248,7 +248,7 @@ export function PeopleForm({
       );
 
       setTelefone(
-        pessoa.telefone
+        pessoa.telefone ?? ""
       );
 
       setPerfil(
@@ -340,16 +340,7 @@ export function PeopleForm({
         // PERFIL:
         // passa pela Edge Function para respeitar limites
 
-        if (
-          perfil !==
-          pessoa.perfil
-        ) {
-
-          await PeopleService.atualizarPerfil(
-            pessoa.id,
-            perfil
-          );
-        }
+        
 
 
         // DADOS + CLASSE
@@ -360,6 +351,7 @@ export function PeopleForm({
             nome,
             email,
             telefone,
+            perfil,
 
             classe_id:
               perfil === "ALUNO"
@@ -512,6 +504,7 @@ export function PeopleForm({
         <Input
           className="text-base"
           placeholder="email@exemplo.com"
+          readOnly={!!pessoa}
           value={email}
           onChange={(event) =>
             setEmail(
