@@ -269,13 +269,26 @@ export function MainLayout() {
         navigate,
     ]);
 
+    useEffect(() => {
+        setMenuOpen(false);
+    }, [location.pathname, location.search]);
+
+    useEffect(() => {
+        if (!menuOpen) return;
+        const close = (event: KeyboardEvent) => {
+            if (event.key === "Escape") setMenuOpen(false);
+        };
+        window.addEventListener("keydown", close);
+        return () => window.removeEventListener("keydown", close);
+    }, [menuOpen]);
+
     const previewUx =
         window.location.hostname.includes(
             "git-feat-mobile-ux-premium"
         );
 
     return (
-        <div className="relative flex h-screen h-dvh min-h-0 w-full overflow-hidden bg-slate-50">
+        <div className="fixed inset-x-0 top-0 flex h-dvh min-h-0 w-full overflow-hidden bg-slate-50">
 
             {previewUx && (
                 <div className="fixed right-3 top-3 z-[200] rounded-full bg-fuchsia-600 px-3 py-1.5 text-[10px] font-black uppercase tracking-[0.16em] text-white shadow-xl">
@@ -283,7 +296,7 @@ export function MainLayout() {
                 </div>
             )}
             {/* Sidebar desktop */}
-            <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white p-6 md:block">
+            <aside className="hidden min-h-0 w-64 shrink-0 border-r border-slate-200 bg-white p-3 md:flex">
                 <Sidebar />
             </aside>
 
@@ -293,43 +306,27 @@ export function MainLayout() {
                     type="button"
                     aria-label="Fechar menu"
                     onClick={() => setMenuOpen(false)}
-                    className="fixed inset-0 z-40 bg-slate-950/40 md:hidden"
+                    className="fixed inset-0 z-[65] bg-slate-950/40 md:hidden"
                 />
             )}
 
-            {/* Sidebar mobile */}
-            <aside
-                className={`fixed inset-y-0 left-0 z-50 w-72 transform border-r border-slate-200 bg-white p-6 shadow-xl transition-transform duration-300 md:hidden ${menuOpen
-                    ? "translate-x-0"
-                    : "-translate-x-full"
-                    }`}
-            >
-                <div className="mb-6 flex items-center justify-end">
-                    <button
-                        type="button"
-                        onClick={() => setMenuOpen(false)}
-                        className="rounded-lg p-2 hover:bg-slate-100"
-                        aria-label="Fechar menu"
-                    >
-                        <X size={22} />
-                    </button>
-                </div>
-
-                <Sidebar
-
-                    onNavigate={() => setMenuOpen(false)}
-                />
-            </aside>
+            {/* Único menu móvel: aberto exclusivamente pela barra inferior. */}
+            {menuOpen && (
+                <aside role="dialog" aria-modal="true" aria-label="Menu principal"
+                    className="fixed inset-y-0 left-0 z-[70] flex h-dvh min-h-0 w-[min(20rem,90vw)] flex-col overflow-hidden border-r border-slate-200 bg-white px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-xl md:hidden">
+                    <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-3 py-2">
+                        <span className="text-sm font-bold text-slate-800">Menu</span>
+                        <button type="button" onClick={() => setMenuOpen(false)} className="rounded-lg p-2 hover:bg-slate-100" aria-label="Fechar menu" autoFocus>
+                            <X size={22} />
+                        </button>
+                    </div>
+                    <Sidebar onNavigate={() => setMenuOpen(false)} />
+                </aside>
+            )}
 
             {/* Área principal */}
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                <Header
-                    onOpenMenu={() =>
-                        setMenuOpen(
-                            true
-                        )
-                    }
-                />
+                <Header />
 
                 <main
                     ref={
@@ -351,7 +348,7 @@ export function MainLayout() {
                     </div>
 
                     {/* CONTEÚDO */}
-                    <div className="ebd-app-content relative z-10 mx-auto w-full max-w-[1540px] p-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:p-4 sm:pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:p-5 md:pb-6 lg:p-6">
+                    <div className="ebd-app-content relative z-10 mx-auto w-full max-w-[1540px] p-3 sm:p-4 md:p-5 md:pb-6 lg:p-6">
                         {modoDemo && (
                             <DemoBanner />
                         )}
