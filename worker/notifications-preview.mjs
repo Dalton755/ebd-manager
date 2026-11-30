@@ -3,7 +3,7 @@ const json=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control
 export async function notify(env,church,kind,target,tipo,titulo,mensagem,aulaId,url){
  if(!target)return;
  try{
-  const scope=kind==="class"?"classe_id=? AND perfil='ALUNO'":"id=?";
+  const scope=kind==="class"?"classe_id=? AND perfil='ALUNO'":kind==="role"?"perfil=?":"id=?";
   await env.DB.prepare("INSERT INTO notificacoes(id,igreja_id,pessoa_id,tipo,titulo,mensagem,aula_id,url,lida,created_at) SELECT lower(hex(randomblob(16))),igreja_id,id,?,?,?,?,?,0,? FROM pessoas WHERE igreja_id=? AND ativo=1 AND status='ATIVO' AND "+scope)
   .bind(tipo,titulo,mensagem,aulaId??null,url,new Date().toISOString(),church,target).run();
  }catch(e){console.error("notification_write",e?.message);}
@@ -19,13 +19,14 @@ export async function notifyLesson(env,church,old,a){
  if(!old||old.classe_id!==a.classe_id){
   if(old)await send("class",old.classe_id,"AULA_REMOVIDA_CLASSE","Alteração na programação", "Uma aula foi transferida para outra classe.","/minhas-aulas");
   await send("class",a.classe_id,"NOVA_AULA","Nova aula cadastrada");
+  if(!a.professor_id)await send("role","PROFESSOR","NOVA_AULA_SEM_PROFESSOR","Nova aula disponível","Uma nova aula foi cadastrada sem professor definido.","/aulas");
  }else if(["data","hora_inicio","hora_fim","titulo","numero"].some(k=>old[k]!==a[k])){
   await send("class",a.classe_id,"AULA_REAGENDADA","Aula atualizada");
   if(old.professor_id===a.professor_id)await send("person",a.professor_id,"AULA_REAGENDADA_PROFESSOR","Aula atualizada");
  }
  if(old?.professor_id!==a.professor_id){
   if(old?.professor_id)await send("person",old.professor_id,"AULA_REMOVIDA_PROFESSOR","Alteração na sua escala",msg,"/minhas-aulas");
-  if(a.professor_id)await send("person",a.professor_id,"NOVA_AULA_PROFESSOR","Nova aula atribuída");
+  if(a.professor_id)await send("person",a.professor_id,"NOVA_AULA_PROFESSOR","Nova aula atribuída",msg,"/aulas");
  }
 }
 export async function notifications(req,env){
