@@ -4,9 +4,10 @@ import { Navigate } from "react-router-dom";
 import { useAuth } from "@/modules/auth/hooks/useAuth";
 
 type Report = {
- periodo: { inicio: string; fim: string; monitoramento_desde: string };
+ periodo: { inicio: string; fim: string; monitoramento_desde: string; monitoramento_dia?: string };
  consultas: number; sucesso: number; erros: number; d1: number; intervalos: number;
  cache_regional: number; api: number; economia_percentual: number; tempo_medio_ms: number | null;
+ desempenho?: Record<"d1" | "api" | "cache_regional", { consultas: number; tempo_medio_ms: number | null }>;
  traducoes: { versao: string; consultas: number }[];
  referencias: { referencia: string; consultas: number }[];
  serie: { dia: string; consultas: number; cache: number }[];
@@ -14,6 +15,8 @@ type Report = {
 };
 const number = (n: number) => n.toLocaleString("pt-BR");
 const date = (s: string) => s.slice(0,10).split("-").reverse().join("/");
+const localDate = (s: string) => new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(s));
+const percent = (n: number) => n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%";
 const names = ["Gênesis","Êxodo","Levítico","Números","Deuteronômio","Josué","Juízes","Rute","1 Samuel","2 Samuel","1 Reis","2 Reis","1 Crônicas","2 Crônicas","Esdras","Neemias","Ester","Jó","Salmos","Provérbios","Eclesiastes","Cantares","Isaías","Jeremias","Lamentações","Ezequiel","Daniel","Oseias","Joel","Amós","Obadias","Jonas","Miqueias","Naum","Habacuque","Sofonias","Ageu","Zacarias","Malaquias","Mateus","Marcos","Lucas","João","Atos","Romanos","1 Coríntios","2 Coríntios","Gálatas","Efésios","Filipenses","Colossenses","1 Tessalonicenses","2 Tessalonicenses","1 Timóteo","2 Timóteo","Tito","Filemom","Hebreus","Tiago","1 Pedro","2 Pedro","1 João","2 João","3 João","Judas","Apocalipse"];
 const codes="GEN EXO LEV NUM DEU JOS JDG RUT 1SA 2SA 1KI 2KI 1CH 2CH EZR NEH EST JOB PSA PRO ECC SNG ISA JER LAM EZK DAN HOS JOL AMO OBA JON MIC NAM HAB ZEP HAG ZEC MAL MAT MRK LUK JHN ACT ROM 1CO 2CO GAL EPH PHP COL 1TH 2TH 1TI 2TI TIT PHM HEB JAS 1PE 2PE 1JN 2JN 3JN JUD REV".split(" ");
 function reference(s: string){const [book,...rest]=s.split(" ");return (names[codes.indexOf(book)]||book)+" "+rest.join(" ");}
@@ -47,10 +50,10 @@ export function BibleMetricsPage(){
   {error&&<div role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-800">{error}</div>}
   {loading&&!report&&<div className={card}>Carregando indicadores...</div>}
   {report&&<>
-   <div className="rounded-xl bg-blue-50 p-3 text-sm text-blue-900">Ciclo estimado: {date(report.periodo.inicio)} até {date(report.periodo.fim)} (data de renovação). Consultas da sua igreja. Monitoramento desde {date(report.periodo.monitoramento_desde)}.</div>
+   <div className="rounded-xl bg-blue-50 p-3 text-sm text-blue-900">Ciclo estimado: {date(report.periodo.inicio)} até {date(report.periodo.fim)} (data de renovação). Consultas da sua igreja. Monitoramento desde {report.periodo.monitoramento_dia ? date(report.periodo.monitoramento_dia) : localDate(report.periodo.monitoramento_desde)}.</div>
    {q&&<div className={card}>
     <div className="flex items-center gap-2 font-semibold text-slate-700"><Gauge size={19}/> Franquia API.Bible · plataforma</div>
-    <div className="mt-3 flex flex-wrap items-end justify-between gap-2"><p className="text-3xl font-bold text-slate-900">{number(q.chamadas_registradas)} <span className="text-sm font-medium text-slate-500">/ {number(q.limite)} chamadas registradas</span></p><p className="font-semibold text-slate-700">{number(q.percentual)}%</p></div>
+    <div className="mt-3 flex flex-wrap items-end justify-between gap-2"><p className="text-3xl font-bold text-slate-900">{number(q.chamadas_registradas)} <span className="text-sm font-medium text-slate-500">/ {number(q.limite)} chamadas registradas</span></p><p className="font-semibold text-slate-700">{percent(q.percentual)}</p></div>
     <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100,q.percentual)}><div className={"h-full rounded-full "+(q.alerta?"bg-amber-500":"bg-blue-600")} style={{width:Math.min(100,q.percentual)+"%"}}/></div>
     <div className="mt-3 grid grid-cols-2 gap-3 text-sm text-slate-600"><div>Saldo estimado<br/><strong className="text-lg text-slate-900">{number(q.saldo_estimado)}</strong></div><div>Catálogo / passagens<br/><strong className="text-lg text-slate-900">{number(q.catalogo)} / {number(q.passagem)}</strong></div></div>
     {q.alerta&&<p className="mt-3 flex gap-2 rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-800"><AlertTriangle size={18}/> Atingiu pelo menos 80% da franquia registrada.</p>}
@@ -62,9 +65,19 @@ export function BibleMetricsPage(){
      {label:"Consultas",value:number(report.consultas),icon:BookOpen,note:number(report.erros)+" com erro"},
      {label:"Banco D1",value:number(report.d1),icon:Database,note:number(report.intervalos)+" por intervalo"},
      {label:"API · leituras",value:number(report.api),icon:Globe,note:number(report.cache_regional)+" pelo cache regional"},
-     {label:"Economia",value:report.sucesso?number(report.economia_percentual)+"%":"—",icon:Activity,note:"Leituras sem nova consulta de texto"},
-     {label:"Tempo médio",value:report.tempo_medio_ms===null?"—":number(report.tempo_medio_ms)+" ms",icon:Clock,note:"Resposta do servidor · sucesso"}
+     {label:"Economia",value:report.sucesso?number(report.economia_percentual)+"%":"—",icon:Activity,note:"Leituras sem nova consulta de texto"}
     ].map(({label,value,icon:Icon,note})=><div key={label} className={card}><Icon size={20} className="mb-3 text-blue-600"/><p className="text-xs font-semibold text-slate-500">{label}</p><p className="mt-1 break-words text-2xl font-bold text-slate-900">{value}</p><p className="mt-1 text-xs text-slate-500">{note}</p></div>)}
+   </div>
+   <div className={card}>
+    <div className="flex items-center gap-2"><Clock size={20} className="text-blue-600"/><h2 className="font-bold text-slate-900">Desempenho por origem</h2></div>
+    <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2"><span className="text-sm text-slate-500">Tempo médio geral</span><strong className="text-2xl text-slate-900">{report.tempo_medio_ms===null?"—":number(report.tempo_medio_ms)+" ms"}</strong></div>
+    <div className="mt-4 grid gap-2 sm:grid-cols-3">
+     {([{key:"d1",label:"Banco D1",icon:Database},{key:"api",label:"API.Bible",icon:Globe},{key:"cache_regional",label:"Cache regional",icon:Activity}] as const).map(({key,label,icon:Icon})=>{
+      const metric=report.desempenho?.[key];
+      return <div key={key} className="rounded-xl border border-slate-100 bg-slate-50 p-3"><div className="flex items-center gap-2 text-sm font-semibold text-slate-600"><Icon size={16}/>{label}</div><p className="mt-2 text-xl font-bold text-slate-900">{metric?.tempo_medio_ms==null?"—":number(metric.tempo_medio_ms)+" ms"}</p><p className="mt-1 text-xs text-slate-500">{metric?number(metric.consultas)+" consultas bem-sucedidas":"Sem dados disponíveis"}</p></div>;
+     })}
+    </div>
+    <p className="mt-3 text-xs text-slate-500">Média do tempo total de resposta do servidor, agrupada pela origem do texto. D1 inclui o reaproveitamento de intervalos. Sem consultas, o indicador permanece vazio.</p>
    </div>
    <div className="grid gap-3 md:grid-cols-2">
     <div className={card}><h2 className="font-bold text-slate-900">Traduções mais utilizadas</h2><div className="mt-4 space-y-3">{report.traducoes.length?report.traducoes.map(x=><div key={x.versao}><div className="flex justify-between text-sm"><span className="font-medium">{x.versao}</span><span>{number(x.consultas)}</span></div><div className="mt-1 h-2 rounded-full bg-slate-100"><div className="h-full rounded-full bg-blue-600" style={{width:(x.consultas/Math.max(1,report.sucesso)*100)+"%"}}/></div></div>):<p className="text-sm text-slate-500">Nenhuma leitura registrada.</p>}</div></div>
