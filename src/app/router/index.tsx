@@ -1,3 +1,4 @@
+import { BibleMetricsPage } from "@/modules/administration/pages/BibleMetricsPage";
 import { ApoiarProjetoPage } from "@/modules/apoio/pages/ApoiarProjetoPage";
 import {
     useEffect,
@@ -619,6 +620,10 @@ export const router = createBrowserRouter([
                 ),
             },
 
+            {
+                path: "administracao/consumo-biblico",
+                element: <BibleMetricsPage />,
+            },
             {
                 path: "administracao/aprovacoes",
                 element: (
