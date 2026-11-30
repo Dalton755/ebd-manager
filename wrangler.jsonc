@@ -20,6 +20,7 @@
       "migrations_dir": "d1/migrations"
     }
   ],
+  "triggers": {"crons": ["* * * * *"]},
   "previews": {},
   "workers_dev": true,
   "r2_buckets": [
