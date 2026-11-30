@@ -396,53 +396,9 @@ export const LessonService = {
         );
     },
 
-    async ativarTrimestre(
-        igrejaId: string,
-        trimestreId: string
-    ): Promise<void> {
-
-        const trimestres =
-            await LessonRepository.listarTrimestres(igrejaId);
-
-        const trimestreSelecionado =
-            trimestres.find(
-                (trimestre) =>
-                    trimestre.id === trimestreId
-            );
-
-        if (!trimestreSelecionado) {
-            throw new Error(
-                "Trimestre não encontrado."
-            );
-        }
-
-        if (trimestreSelecionado.ativo) {
-            return;
-        }
-
-        const trimestreAtivo =
-            trimestres.find(
-                (trimestre) => trimestre.ativo
-            );
-
-        if (trimestreAtivo) {
-
-            await LessonRepository.atualizarTrimestre(
-                igrejaId,
-                trimestreAtivo.id,
-                {
-                    ativo: false,
-                }
-            );
-        }
-
-        await LessonRepository.atualizarTrimestre(
-            igrejaId,
-            trimestreId,
-            {
-                ativo: true,
-            }
-        );
+    async ativarTrimestre(igrejaId: string, trimestreId: string): Promise<void> {
+        // D1 Worker switches the active quarter in one atomic batch.
+        await LessonRepository.atualizarTrimestre(igrejaId,trimestreId,{ativo:true});
     },
     async atualizarTrimestre(
         igrejaId: string,
