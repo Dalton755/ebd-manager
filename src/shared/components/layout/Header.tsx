@@ -1,35 +1,25 @@
-import { useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 
 import { toast } from "sonner";
 import {
     LogOut,
-    Menu,
+    HeartHandshake,
     Share2,
 } from "lucide-react";
 
 import { useAuth } from "@/modules/auth/hooks/useAuth";
-import { AuthService } from "@/modules/auth/services/AuthService";
 import { NotificationBell } from "@/shared/components/notifications/NotificationBell";
 import { useClassroomStatus } from "@/shared/hooks/useClassroomStatus";
 
 
-type Props = {
-    onOpenMenu?: () => void;
-};
-
-export function Header({
-    onOpenMenu,
-}: Props) {
-
-    const navigate =
-        useNavigate();
-
+export function Header() {
 
     const {
         pessoa,
         igrejaNome,
         igrejaLogoUrl,
         plano,
+        logout,
     } = useAuth();
 
 
@@ -39,21 +29,11 @@ export function Header({
 
 
     async function sair() {
-
-        await AuthService.logout();
-
-        navigate(
-            "/login",
-            {
-                replace: true,
-            }
-        );
+        try { await logout(); }
+        catch { toast.error("Não foi possível encerrar a sessão."); }
     }
 
-
-    const mostrarLogout =
-        pessoa?.perfil !== "ALUNO";
-
+    const mostrarLogout = Boolean(pessoa);
 
     const podeCompartilharApp =
         pessoa?.perfil === "ADMIN" ||
@@ -182,24 +162,9 @@ export function Header({
 
     return (
 
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-3 sm:h-16 sm:px-4 md:px-6">
+        <header className="relative z-20 flex h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-3 sm:h-16 sm:px-4 md:px-6">
 
             <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-
-                {onOpenMenu && (
-
-                    <button
-                        type="button"
-                        onClick={
-                            onOpenMenu
-                        }
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition active:bg-slate-100 md:hidden"
-                        aria-label="Abrir menu"
-                    >
-                        <Menu size={22} />
-                    </button>
-
-                )}
 
                 {!(plano?.plano?.nome === "Igreja" && igrejaLogoUrl) && (
                     <img
@@ -237,7 +202,7 @@ export function Header({
             </div>
 
 
-            <div className="flex items-center gap-1.5 sm:gap-3">
+            <div className="flex shrink-0 items-center gap-1 sm:gap-3">
 
                 {emAula && (
 
@@ -288,6 +253,12 @@ export function Header({
                 )}
 
 
+                {pessoa && pessoa.perfil !== "PENDENTE" && (
+                    <Link to="/apoiar" aria-label="Apoiar o projeto" title="Apoiar o projeto"
+                        className="inline-flex h-10 shrink-0 items-center gap-1 rounded-xl px-2 text-xs font-bold text-amber-800 hover:bg-amber-50">
+                        <HeartHandshake size={19} /> <span>Apoiar</span>
+                    </Link>
+                )}
                 <NotificationBell />
 
 
