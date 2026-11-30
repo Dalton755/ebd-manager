@@ -1,0 +1,76 @@
+import {getSession} from "./auth-preview.mjs";
+const json=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+const hosts=new Set(["fcm.googleapis.com","updates.push.services.mozilla.com","web.push.apple.com"]);
+const encode=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+const decode=s=>Uint8Array.from(atob(s.replaceAll("-","+").replaceAll("_","/")+"=".repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
+const text=s=>encode(new TextEncoder().encode(s));
+export function allowedEndpoint(value){
+ if(typeof value!=="string"||value.length>2048)return false;
+ try{const u=new URL(value);return u.protocol==="https:"&&!u.username&&!u.password&&!u.port&&!u.hash&&hosts.has(u.hostname)&&u.pathname.length>1;}catch{return false;}
+}
+async function keys(env){
+ if(!env.PUSH_VAPID_JWK)return null;
+ const jwk=JSON.parse(env.PUSH_VAPID_JWK);
+ if(jwk.kty!=="EC"||jwk.crv!=="P-256"||![jwk.x,jwk.y,jwk.d].every(s=>typeof s==="string"&&/^[A-Za-z0-9_-]{43}$/.test(s)))throw Error("invalid VAPID key");
+ const key=await crypto.subtle.importKey("jwk",jwk,{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
+ const raw=new Uint8Array(65);raw[0]=4;raw.set(decode(jwk.x),1);raw.set(decode(jwk.y),33);
+ return {key,publicKey:encode(raw)};
+}
+async function send(env,k,endpoint){
+ if(!allowedEndpoint(endpoint))return 410;
+ const aud=new URL(endpoint).origin;
+ const unsigned=text(JSON.stringify({typ:"JWT",alg:"ES256"}))+"."+text(JSON.stringify({aud,exp:Math.floor(Date.now()/1000)+3600,sub:"https://nethanel.com.br"}));
+ const sig=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},k.key,new TextEncoder().encode(unsigned));
+ const r=await fetch(endpoint,{method:"POST",headers:{Authorization:"vapid t="+unsigned+"."+encode(sig)+", k="+k.publicKey,TTL:"3600",Urgency:"normal",Topic:"ebd-manager"},redirect:"manual",signal:AbortSignal.timeout(8000)});
+ return r.status;
+}
+export async function pushApi(req,env){
+ try{
+  const user=await getSession(req,env);if(!user)return json({error:"Sessão inválida."},401);
+  const actor=await env.DB.prepare("SELECT p.id,p.igreja_id FROM pessoas p JOIN igrejas i ON i.id=p.igreja_id WHERE p.user_id=? AND p.ativo=1 AND p.status='ATIVO' AND i.ativa=1").bind(user.id).first();
+  if(!actor)return json({error:"Acesso não permitido."},403);
+  const u=new URL(req.url),action=u.pathname.split("/")[3];
+  if(req.method==="GET"&&action==="config"){const k=await keys(env);return json({configured:!!k,publicKey:k?.publicKey??null});}
+  if(req.method!=="POST"||req.headers.get("Origin")!==u.origin)return json({error:"Operação inválida."},403);
+  const b=await req.json().catch(()=>null);
+  if(!allowedEndpoint(b?.endpoint))return json({error:"Serviço de notificações não suportado."},400);
+  const ep=b.endpoint,scope=[actor.igreja_id,actor.id],now=new Date().toISOString();
+  if(action==="remove"){
+   await env.DB.prepare("DELETE FROM push_dispositivos WHERE endpoint=? AND igreja_id=? AND pessoa_id=?").bind(ep,...scope).run();
+   return json({ok:true});
+  }
+  const k=await keys(env);if(!k)return json({error:"Push ainda não configurado."},503);
+  if(action==="subscribe"){
+   await env.DB.prepare("INSERT INTO push_dispositivos(endpoint,igreja_id,pessoa_id,criado_em,ultimo_aviso_em,tentar_apos) VALUES(?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET igreja_id=excluded.igreja_id,pessoa_id=excluded.pessoa_id,criado_em=excluded.criado_em,ultimo_aviso_em=excluded.ultimo_aviso_em,tentar_apos=excluded.tentar_apos,falhas=0").bind(ep,...scope,now,now,now).run();
+   return json({ok:true});
+  }
+  if(action==="test"){
+   const row=await env.DB.prepare("SELECT endpoint FROM push_dispositivos WHERE endpoint=? AND igreja_id=? AND pessoa_id=?").bind(ep,...scope).first();
+   if(!row)return json({error:"Ative os avisos neste dispositivo."},404);
+   // Rate limit shared with the normal dispatcher; cannot send arbitrary text.
+   const next=new Date(Date.now()+30000).toISOString();
+   const locked=await env.DB.prepare("UPDATE push_dispositivos SET tentar_apos=? WHERE endpoint=? AND igreja_id=? AND pessoa_id=? AND tentar_apos<=? RETURNING endpoint").bind(next,ep,...scope,now).first();
+   if(!locked)return json({error:"Aguarde 30 segundos entre tentativas."},429);
+   const status=await send(env,k,ep);
+   if(status===404||status===410)await env.DB.prepare("DELETE FROM push_dispositivos WHERE endpoint=? AND igreja_id=? AND pessoa_id=?").bind(ep,...scope).run();
+   return status>=200&&status<300?json({ok:true,accepted:true}):json({error:"O serviço de notificações recusou o envio.",status},502);
+  }
+  return json({error:"Operação indisponível."},404);
+ }catch(e){console.error("push_api",e?.name);return json({error:"Não foi possível configurar ou enviar o aviso."},503);}
+}
+export async function dispatchPush(env){
+ try{
+  const k=await keys(env);if(!k)return;
+  const now=new Date().toISOString(),cutoff=new Date(Date.now()-86400000).toISOString();
+  const {results}=await env.DB.prepare("SELECT d.endpoint,d.igreja_id,d.pessoa_id,(SELECT MAX(n.created_at) FROM notificacoes n WHERE n.igreja_id=d.igreja_id AND n.pessoa_id=d.pessoa_id AND n.lida=0 AND n.created_at>d.ultimo_aviso_em AND n.created_at>=?) AS latest FROM push_dispositivos d JOIN pessoas p ON p.id=d.pessoa_id AND p.igreja_id=d.igreja_id JOIN igrejas i ON i.id=d.igreja_id WHERE p.ativo=1 AND p.status='ATIVO' AND i.ativa=1 AND d.tentar_apos<=? AND EXISTS(SELECT 1 FROM notificacoes n WHERE n.igreja_id=d.igreja_id AND n.pessoa_id=d.pessoa_id AND n.lida=0 AND n.created_at>d.ultimo_aviso_em AND n.created_at>=?) ORDER BY d.tentar_apos LIMIT 30").bind(cutoff,now,cutoff).all();
+  for(let i=0;i<results.length;i+=5)await Promise.allSettled(results.slice(i,i+5).map(async d=>{
+   const scope=[d.endpoint,d.igreja_id,d.pessoa_id],next=new Date(Date.now()+120000).toISOString();
+   const lock=await env.DB.prepare("UPDATE push_dispositivos SET tentar_apos=? WHERE endpoint=? AND igreja_id=? AND pessoa_id=? AND tentar_apos<=? RETURNING endpoint").bind(next,...scope,now).first();
+   if(!lock)return;
+   let status=0;try{status=await send(env,k,d.endpoint);}catch{}
+   if(status===404||status===410){await env.DB.prepare("DELETE FROM push_dispositivos WHERE endpoint=? AND igreja_id=? AND pessoa_id=?").bind(...scope).run();return;}
+   if(status>=200&&status<300){await env.DB.prepare("UPDATE push_dispositivos SET ultimo_aviso_em=?,falhas=0 WHERE endpoint=? AND igreja_id=? AND pessoa_id=?").bind(d.latest,...scope).run();return;}
+   await env.DB.prepare("UPDATE push_dispositivos SET falhas=falhas+1,tentar_apos=? WHERE endpoint=? AND igreja_id=? AND pessoa_id=?").bind(new Date(Date.now()+900000).toISOString(),...scope).run();
+  }));
+ }catch(e){console.error("push_dispatch",e?.name);}
+}
