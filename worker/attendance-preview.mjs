@@ -1,3 +1,4 @@
+import {notify} from "./notifications-preview.mjs";
 import {getSession} from "./auth-preview.mjs";
 const reply=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const err=(s,status)=>reply({error:s},status);
@@ -130,7 +131,9 @@ export async function attendance(req,env){
    if(!validate)return err("Acesso não permitido.",403);
    if(!id(b.id)||!["VALIDADO","REJEITADO"].includes(b.status))return err("Dados inválidos.",400);
    const obs=b.status==="REJEITADO"?String(b.observacao??"").trim().slice(0,1000)||null:null;
+   const previous=await one("SELECT status_validacao FROM presencas WHERE id=? AND igreja_id=?",b.id,church);
    const row=await one("UPDATE presencas SET status_validacao=?,validado_por=?,validado_em=?,observacao_validacao=? WHERE id=? AND igreja_id=? RETURNING *",b.status,actor.id,new Date().toISOString(),obs,b.id,church);
+   if(row&&previous?.status_validacao!==b.status)await notify(env,church,"person",row.pessoa_id,"PRESENCA_"+b.status,b.status==="VALIDADO"?"Presença validada":"Presença rejeitada",b.status==="VALIDADO"?"Sua presença de "+row.data.split("-").reverse().join("/")+" foi confirmada.":"Seu registro de presença foi rejeitado. "+(obs??"Consulte a administração."),row.aula_id,"/minhas-presencas");
    return row?reply(row):err("Presença não encontrada.",404);
   }
   return err("Operação indisponível.",404);
