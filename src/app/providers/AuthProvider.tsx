@@ -1,3 +1,4 @@
+import {PushNotificationService} from "@/modules/notifications/services/PushNotificationService";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import type { Pessoa } from "@/modules/people/types/Pessoa";
@@ -45,6 +46,7 @@ export function AuthProvider({children}:{children:ReactNode}) {
    return ()=>controller.abort();
  },[]);
  async function logout(){
+   await PushNotificationService.desativar().catch(()=>{});
    const response=await fetch("/api/auth/logout",{method:"POST",credentials:"same-origin"});
    if(!response.ok) throw new Error("Não foi possível encerrar a sessão.");
    setProfile(null);setPlano(null);
