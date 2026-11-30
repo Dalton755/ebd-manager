@@ -5,6 +5,29 @@ const id=v=>typeof v==="string"&&/^[0-9a-f-]{36}$/i.test(v);
 function day(v){return typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;}
 const view=r=>{const {nome,email,telefone,lesson_id,lesson_numero,lesson_titulo,lesson_data,lesson_classe_id,lesson_trimestre_id,...p}=r;return {...p,pessoas:{id:p.pessoa_id,nome,email,telefone},aula:lesson_id?{id:lesson_id,numero:lesson_numero,titulo:lesson_titulo,data:lesson_data,classe_id:lesson_classe_id,trimestre_id:lesson_trimestre_id}:undefined};};
 const base="SELECT r.*,p.nome,p.email,p.telefone,a.id AS lesson_id,a.numero AS lesson_numero,a.titulo AS lesson_titulo,a.data AS lesson_data,a.classe_id AS lesson_classe_id,a.trimestre_id AS lesson_trimestre_id FROM presencas r JOIN pessoas p ON p.id=r.pessoa_id AND p.igreja_id=r.igreja_id LEFT JOIN aulas a ON a.id=r.aula_id LEFT JOIN trimestres t ON t.id=a.trimestre_id ";
+const zone="America/Sao_Paulo";
+function clock(now=new Date()){
+ const parts=Object.fromEntries(new Intl.DateTimeFormat("en-GB",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(now).map(p=>[p.type,p.value]));
+ return {date:parts.year+"-"+parts.month+"-"+parts.day,minutes:Number(parts.hour)*60+Number(parts.minute)};
+}
+const minute=s=>typeof s==="string"&&/^([01]\d|2[0-3]):[0-5]\d/.test(s)?Number(s.slice(0,2))*60+Number(s.slice(3,5)):null;
+const fmt=n=>String(Math.floor(((n%1440)+1440)%1440/60)).padStart(2,"0")+":"+String(((n%60)+60)%60).padStart(2,"0");
+function windowFor(a,now){
+ const start=minute(a.hora_inicio),end=minute(a.hora_fim);
+ if(start===null||end===null||end<=start)return {permitted:false,message:"O horário desta aula ainda não foi definido."};
+ if(a.data!==now.date)return {permitted:false,message:"Não há aula agendada para hoje."};
+ if(now.minutes<start-30)return {permitted:false,message:"O check-in estará disponível a partir das "+fmt(start-30)+"."};
+ if(now.minutes>end+30)return {permitted:false,message:"O período de check-in foi encerrado às "+fmt(end+30)+"."};
+ return {permitted:true,message:"Check-in disponível."};
+}
+const coordinates=(lat,lon)=>typeof lat==="number"&&Number.isFinite(lat)&&lat>=-90&&lat<=90&&typeof lon==="number"&&Number.isFinite(lon)&&lon>=-180&&lon<=180;
+function distance(lat,lon,lat2,lon2){
+ const rad=x=>x*Math.PI/180;
+ const a=Math.sin(rad(lat2-lat)/2)**2+Math.cos(rad(lat))*Math.cos(rad(lat2))*Math.sin(rad(lon2-lon)/2)**2;
+ return 6371000*2*Math.asin(Math.sqrt(Math.min(1,Math.max(0,a))));
+}
+const todayQuery="SELECT a.id,a.numero,a.titulo,a.data,a.hora_inicio,a.hora_fim,a.classe_id,a.professor_id,a.link_drive,p.nome AS professor_nome,c.nome AS classe_nome,t.numero AS trimestre_numero,t.ano AS trimestre_ano,t.tema AS trimestre_tema,t.igreja_id FROM aulas a JOIN trimestres t ON t.id=a.trimestre_id JOIN classes c ON c.id=a.classe_id AND c.igreja_id=t.igreja_id LEFT JOIN pessoas p ON p.id=a.professor_id AND p.igreja_id=t.igreja_id WHERE t.igreja_id=? AND a.classe_id=? AND a.data=? AND a.cancelada=0 AND t.ativo=1 AND c.ativa=1";
+const todayView=a=>({id:a.id,numero:a.numero,titulo:a.titulo,data:a.data,hora_inicio:a.hora_inicio,hora_fim:a.hora_fim,classe_id:a.classe_id,professor_id:a.professor_id,link_drive:a.link_drive,professor:a.professor_id&&a.professor_nome?{id:a.professor_id,nome:a.professor_nome}:null,trimestre:{numero:a.trimestre_numero,ano:a.trimestre_ano,tema:a.trimestre_tema,ativo:true,igreja_id:a.igreja_id}});
 export async function attendance(req,env){
  try{
   const url=new URL(req.url),method=req.method,resource=url.pathname.split("/")[3],q=url.searchParams;
@@ -22,6 +45,41 @@ export async function attendance(req,env){
   const lesson=(lid)=>one("SELECT a.id,a.classe_id,a.data,a.cancelada FROM aulas a JOIN trimestres t ON t.id=a.trimestre_id JOIN classes c ON c.id=a.classe_id AND c.igreja_id=t.igreja_id WHERE a.id=? AND t.igreja_id=?"+teacherScope,lid,church,...(teacher?[actor.id]:[]));
   const b=method==="GET"?null:await req.json().catch(()=>null);
   if(method!=="GET"&&(!b||typeof b!=="object"||Array.isArray(b)))return err("Dados inválidos.",400);
+  if(resource==="config"&&method==="PUT"){
+   if(!["ADMIN","SUPERINTENDENTE","PASTOR"].includes(actor.perfil))return err("Acesso não permitido.",403);
+   const nome=typeof b.nome==="string"?b.nome.trim():"",lat=b.latitude,lon=b.longitude,raio=b.raio_metros;
+   if(!nome||nome.length>150||!coordinates(lat,lon)||!Number.isInteger(raio)||raio<1||raio>100000)return err("Confira o local, as coordenadas e o raio.",400);
+   const row=await one("INSERT INTO configuracoes_checkin(id,igreja_id,nome,latitude,longitude,raio_metros,ativo) VALUES(?,?,?,?,?,?,1) ON CONFLICT(igreja_id) DO UPDATE SET nome=excluded.nome,latitude=excluded.latitude,longitude=excluded.longitude,raio_metros=excluded.raio_metros,ativo=1 RETURNING id,nome,latitude,longitude,raio_metros,ativo",crypto.randomUUID(),church,nome,lat,lon,raio);
+   return reply(row);
+  }
+  if(resource==="student"&&(method==="GET"||method==="POST")){
+   if(actor.perfil!=="ALUNO")return err("Esta área é exclusiva para alunos.",403);
+   const empty=message=>reply({aula:null,classeNome:null,checkinDisponivel:false,presencaRegistrada:false,mensagem:message});
+   if(!actor.classe_id)return method==="GET"?empty("Você ainda não está vinculado a uma classe."):err("Você ainda não está vinculado a uma classe.",403);
+   const now=clock(),args=[church,actor.classe_id,now.date];
+   const config=await one("SELECT latitude,longitude,raio_metros FROM configuracoes_checkin WHERE igreja_id=? AND ativo=1",church);
+   if(method==="GET"){
+    const rows=await all(todayQuery+" ORDER BY a.hora_inicio,a.numero",...args);
+    const a=rows.find(row=>windowFor(row,now).permitted)||rows[0];
+    if(!a)return empty("Não há aula agendada para hoje.");
+    const existing=await one("SELECT status_validacao FROM presencas WHERE igreja_id=? AND pessoa_id=? AND aula_id=?",church,actor.id,a.id);
+    const w=windowFor(a,now),rejected=existing?.status_validacao==="REJEITADO";
+    return reply({aula:todayView(a),classeNome:a.classe_nome,checkinDisponivel:w.permitted&&!!config&&!existing,presencaRegistrada:!!existing&&!rejected,mensagem:rejected?"Seu registro foi rejeitado. Procure a administração.":!config?"A localização da igreja ainda não foi configurada.":w.message});
+   }
+   const lid=b.aula_id;
+   if(!id(lid)||!coordinates(b.latitude,b.longitude)||(b.precisao!=null&&(typeof b.precisao!=="number"||!Number.isFinite(b.precisao)||b.precisao<0||b.precisao>100000)))return err("Localização ou aula inválida.",400);
+   const a=await one(todayQuery+" AND a.id=?",...args,lid);
+   if(!a)return err("Aula indisponível para sua classe hoje.",404);
+   const existing=await one("SELECT * FROM presencas WHERE igreja_id=? AND pessoa_id=? AND aula_id=?",church,actor.id,a.id);
+   if(existing)return existing.status_validacao==="REJEITADO"?err("Presença rejeitada. Procure a administração.",409):reply(existing);
+   const w=windowFor(a,now);if(!w.permitted)return err(w.message,409);
+   if(!config)return err("Configuração de localização não encontrada.",409);
+   const dist=distance(b.latitude,b.longitude,config.latitude,config.longitude),status=dist<=config.raio_metros?"DENTRO":"FORA";
+   const row=await one("INSERT INTO presencas(id,igreja_id,pessoa_id,aula_id,data,hora_checkin,tipo_registro,latitude,longitude,precisao,distancia_metros,localizacao_status,status_validacao) VALUES(?,?,?,?,?,?,'CHECKIN',?,?,?,?,?,'PENDENTE') ON CONFLICT DO NOTHING RETURNING *",crypto.randomUUID(),church,actor.id,a.id,a.data,new Date().toISOString(),b.latitude,b.longitude,b.precisao??null,Math.round(dist),status);
+   if(row)return reply(row,201);
+   const saved=await one("SELECT * FROM presencas WHERE igreja_id=? AND pessoa_id=? AND aula_id=?",church,actor.id,a.id);
+   return saved&&saved.status_validacao!=="REJEITADO"?reply(saved):err("Não foi possível registrar presença.",409);
+  }
   if(resource==="config"&&method==="GET"){
    if(!read)return err("Acesso não permitido.",403);
    return reply(await one("SELECT id,nome,latitude,longitude,raio_metros,ativo FROM configuracoes_checkin WHERE igreja_id=? AND ativo=1",church));
