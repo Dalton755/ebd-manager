@@ -1,4 +1,5 @@
 import {getSession} from "./auth-preview.mjs";
+import {createMetrics,recordMetrics,metricsReport} from "./bible-metrics-preview.mjs";
 const books="GN EX LV NM DT JS JZ RT 1SM 2SM 1RS 2RS 1CR 2CR ED NE ET JO SL PV EC CT IS JR LM EZ DN OS JL AM OB JN MQ NA HC SF AG ZC ML MT MC LC JOA AT RM 1CO 2CO GL EF FP CL 1TS 2TS 1TM 2TM TT FM HB TG 1PE 2PE 1JO 2JO 3JO JD AP".split(" ");
 const enabled={ARC:"3129f41d6c0103b0-01",ARA:"afc24de218ef6e38-01",NAA:"1368c5774fbd64c0-01"};
 const versions=Object.keys(enabled);
@@ -7,13 +8,13 @@ const json=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control
 const usfm="GEN EXO LEV NUM DEU JOS JDG RUT 1SA 2SA 1KI 2KI 1CH 2CH EZR NEH EST JOB PSA PRO ECC SNG ISA JER LAM EZK DAN HOS JOL AMO OBA JON MIC NAM HAB ZEP HAG ZEC MAL MAT MRK LUK JHN ACT ROM 1CO 2CO GAL EPH PHP COL 1TH 2TH 1TI 2TI TIT PHM HEB JAS 1PE 2PE 1JN 2JN 3JN JUD REV".split(" ");
 const apiRoot="https://rest.api.bible/v1/";
 function failure(stage,status=null,kind=null){const e=new Error(stage);e.stage=stage;e.status=status;e.kind=kind;return e;}
-async function api(env,path){
+async function api(env,path,m){
  const key=String(env.BIBLE_API_KEY??"").trim();
  if(!key||/\s/.test(key)||!/^[\x21-\x7e]+$/.test(key))throw failure("key_format",null,"invalid_key_format");
  let url=new URL(path,apiRoot);
  for(let attempt=0;attempt<3;attempt++){
   let r;
-  try{r=await fetch(url.toString(),{method:"GET",headers:{"api-key":key,Accept:"application/json","Content-Type":"text/plain"},signal:AbortSignal.timeout(18000),redirect:"manual"});}
+  try{if(m)m.calls[path.startsWith("bibles?")?"catalogo":"passagem"]++;r=await fetch(url.toString(),{method:"GET",headers:{"api-key":key,Accept:"application/json","Content-Type":"text/plain"},signal:AbortSignal.timeout(18000),redirect:"manual"});}
   catch(e){throw failure("upstream_fetch",null,e?.name==="TimeoutError"||e?.name==="AbortError"?"timeout":"network_error");}
   if([301,302,303,307,308].includes(r.status)){
    const loc=r.headers.get("Location");if(!loc)throw failure("upstream_redirect",r.status,"missing_location");
@@ -106,17 +107,17 @@ async function cached(env,origin,path,ttl,loader,validate,range){
  return {value,source:"api"};
 }
 const validCatalog=rows=>Array.isArray(rows)&&rows.every(r=>r&&typeof r.id==="string"&&r.language?.id==="por");
-async function catalog(env,origin){
+async function catalog(env,origin,m){
  return cached(env,origin,"catalog",CATALOG_TTL,async()=>{
-  const result=await api(env,"bibles?language=por");
+  const result=await api(env,"bibles?language=por",m);
   if(!Array.isArray(result?.data))throw failure("catalog_shape",200,"missing_data_array");
   return result.data.filter(r=>r&&r.language?.id==="por"&&typeof r.id==="string"&&/^[a-z0-9]{16}-\d{2}$/i.test(r.id));
  },validCatalog);
 }
 const validPassage=value=>!!value&&typeof value.credito==="string"&&!!value.credito.trim()&&typeof value.fumsToken==="string"&&!!value.fumsToken&&Array.isArray(value.versos)&&value.versos.length>0&&value.versos.every(x=>Number.isInteger(x.numero)&&x.numero>0&&typeof x.texto==="string"&&!!x.texto.trim());
-async function passageCached(env,origin,edition,idx,c,start,end){
+async function passageCached(env,origin,edition,idx,c,start,end,m){
  const path="passages/"+edition.id+"/"+usfm[idx]+"."+c+"."+start+"-"+end;
- return cached(env,origin,path,PASSAGE_TTL,()=>licensedPassage(env,edition,idx,c,start,end),validPassage,{start,end});
+ return cached(env,origin,path,PASSAGE_TTL,()=>licensedPassage(env,edition,idx,c,start,end,m),validPassage,{start,end});
 }
 function readVerses(content,chapter){
  const groups=new Map();
@@ -135,11 +136,11 @@ function readVerses(content,chapter){
  walk(content,null);
  return [...groups].map(([numero,texto])=>({numero,texto:texto.trim()})).filter(x=>x.texto);
 }
-async function licensedPassage(env,edition,idx,c,start,end){
+async function licensedPassage(env,edition,idx,c,start,end,m){
  const chapter=usfm[idx]+"."+c;
  const q="?content-type=json&include-notes=false&include-titles=false&include-chapter-numbers=false&include-verse-numbers=true&fums-version=3";
  const resource=start===1&&end===200?"chapters/"+chapter:start===end?"verses/"+chapter+"."+start:"passages/"+chapter+"."+start+"-"+chapter+"."+end;
- const result=await api(env,"bibles/"+edition.id+"/"+resource+q);
+ const result=await api(env,"bibles/"+edition.id+"/"+resource+q,m);
  const data=result.data;
  if(data?.bibleId!==edition.id||typeof data.copyright!=="string"||!data.copyright.trim()||!Array.isArray(data.content))throw Error("A edição ou o conteúdo não foi confirmado pela API.Bible.");
  const versos=readVerses(data.content,chapter);
@@ -149,38 +150,45 @@ async function licensedPassage(env,edition,idx,c,start,end){
  return {versos,credito:data.copyright,fumsToken:token};
 }
 
-export async function bible(req,env){
+export async function bible(req,env,ctx){
  let stage="request";
+ const m=createMetrics();
  try{
-  const diagnostic=new URL(req.url).pathname==="/api/bible/status";
-  if(req.method!==(diagnostic?"GET":"POST"))return json({error:"Método inválido."},405);
-  if(!diagnostic&&req.headers.get("Origin")!==new URL(req.url).origin)return json({error:"Origem inválida."},403);
+  const pathname=new URL(req.url).pathname;
+  const report=pathname==="/api/bible/metrics";
+  const diagnostic=pathname==="/api/bible/status";
+  if(req.method!==((diagnostic||report)?"GET":"POST"))return json({error:"Método inválido."},405);
+  if(!diagnostic&&!report&&req.headers.get("Origin")!==new URL(req.url).origin)return json({error:"Origem inválida."},403);
   stage="session";
   const user=await getSession(req,env);
   if(!user)return json({error:"Sessão inválida."},401);
   stage="permissions";
-  const actor=await env.DB.prepare("SELECT p.id,p.perfil FROM pessoas p JOIN igrejas i ON i.id=p.igreja_id WHERE p.user_id=? AND p.ativo=1 AND p.status='ATIVO' AND i.ativa=1").bind(user.id).first();
+  const actor=await env.DB.prepare("SELECT p.id,p.perfil,p.igreja_id FROM pessoas p JOIN igrejas i ON i.id=p.igreja_id WHERE p.user_id=? AND p.ativo=1 AND p.status='ATIVO' AND i.ativa=1").bind(user.id).first();
   if(!actor)return json({error:"Acesso ainda não autorizado."},403);
   const origin=new URL(req.url).origin;
+  if(report){
+   if(actor.perfil!=="ADMIN")return json({error:"Acesso administrativo necessário."},403);
+   try{return json(await metricsReport(env,actor,user));}catch{return json({error:"Monitoramento ainda não inicializado. Verifique a migração do D1."},503);}
+  }
   if(diagnostic){
    if(actor.perfil!=="ADMIN")return json({error:"Acesso administrativo necessário."},403);
    if(!env.BIBLE_API_KEY)return json({configured:false,connected:false});
    stage="catalog";
-   const {value:rows,source}=await catalog(env,origin);
+   const {value:rows,source}=await catalog(env,origin,m);
    const result={configured:true,connected:true,total_portugues:rows.length,catalog_source:source,cache_ttl_days:14,d1_cache_ready:await env.DB.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type='table' AND name='biblia_cache'").first().then(r=>r?.ok===1).catch(()=>false),versions:versions.map(v=>{const found=rows.filter(r=>r.id===enabled[v]);return {codigo:v,disponivel:found.length===1,opcoes:found.map(r=>({id:r.id,nome:r.nameLocal||r.name,sigla:r.abbreviationLocal||r.abbreviation}))};})};
    if(new URL(req.url).searchParams.get("test")==="1"){
     stage="cache_test";
     const edition=rows.find(r=>r.id===enabled.ARC);
     if(!edition)return json({...result,cache_test:{error:"ARC não está disponível."}},409);
-    const first=await passageCached(env,origin,edition,books.indexOf("EF"),4,7,7);
-    const second=await passageCached(env,origin,edition,books.indexOf("EF"),4,7,7);
+    const first=await passageCached(env,origin,edition,books.indexOf("EF"),4,7,7,m);
+    const second=await passageCached(env,origin,edition,books.indexOf("EF"),4,7,7,m);
     result.cache_test={referencia:"Efésios 4:7",versao:"ARC",primeira:first.source,segunda:second.source,cache_confirmado:["d1","d1_interval","cache"].includes(second.source),d1_confirmado:["d1","d1_interval"].includes(second.source),texto_confirmado:first.value.versos.some(x=>x.numero===7)};
    }
    if(new URL(req.url).searchParams.get("intervalo")==="1"){
     stage="interval_test";
     const edition=rows.find(r=>r.id===enabled.ARC);
     if(!edition)return json({...result,interval_test:{error:"ARC não está disponível."}},409);
-    const first=await passageCached(env,origin,edition,books.indexOf("EF"),4,7,9);
+    const first=await passageCached(env,origin,edition,books.indexOf("EF"),4,7,9,m);
     const key=await cacheKey(env,origin,"passages/"+edition.id+"/EPH.4.8-8");
     const subset=await findCovered(env,key.db.slice(0,key.db.lastIndexOf(".")+1),8,8);
     result.interval_test={referencia_original:"Efésios 4:7-9",referencia_reutilizada:"Efésios 4:8",primeira:first.source,segunda:subset?.source??null,reuso_confirmado:!!subset,texto_confirmado:!!subset?.value.versos.some(x=>x.numero===8)};
@@ -189,19 +197,26 @@ export async function bible(req,env){
   }
   const b=await req.json().catch(()=>null), v=b?.versao, book=b?.livroCodigo, idx=books.indexOf(book), c=b?.capitulo, start=b?.versiculoInicio,end=b?.versiculoFim;
   if(!versions.includes(v)||idx<0||!Number.isInteger(c)||c<1||c>150||!Number.isInteger(start)||!Number.isInteger(end)||start<1||end>200||end<start)return json({error:"Referência ou tradução inválida."},400);
+  m.reading={igreja:actor.igreja_id,versao:v,referencia:usfm[idx]+" "+c+(start===1&&end===200?"":":"+start+(start===end?"":"-"+end))};
   if(!env.BIBLE_API_KEY)return json({error:"API.Bible não configurada."},503);
   stage="catalog";
-  const {value:rows}=await catalog(env,origin);
+  const {value:rows}=await catalog(env,origin,m);
   const edition=rows.find(r=>r.id===enabled[v]);
   if(!edition)return json({error:"A tradução "+v+" não está autorizada no plano atual."},403);
   stage="passage";
-  const {value,source}=await passageCached(env,origin,edition,idx,c,start,end);
+  const {value,source}=await passageCached(env,origin,edition,idx,c,start,end,m);
   const selected=value.versos.filter(x=>x.numero>=start&&x.numero<=end).sort((a,b)=>a.numero-b.numero);
   if(!selected.length)return json({error:"Versículo não encontrado nesta edição."},404);
+  m.source=source;
   return json({versao:v,credito:value.credito,versos:selected,fumsToken:value.fumsToken,provider:"API_BIBLE",source});
  }catch(e){
   const step=e?.stage||stage;
   console.error("bible_preview",step,e?.status??null,e?.kind??null);
   return json({error:e?.status===429?"Limite de consultas da API.Bible atingido.":e?.status===401||e?.status===403?"A API.Bible não autorizou a consulta. Confira a chave e as licenças.":step==="key_format"?"O formato da chave API é inválido.":"Não foi possível consultar o texto bíblico.",stage:step,reason:e?.kind??null,upstream_status:e?.status??null},503);
+ }finally{
+  if(m.reading||m.calls.catalogo||m.calls.passagem){
+   const task=recordMetrics(env,m).catch(()=>console.warn("bible_metrics_write_failed"));
+   if(ctx?.waitUntil)ctx.waitUntil(task);else await task;
+  }
  }
 }
