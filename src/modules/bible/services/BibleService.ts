@@ -112,6 +112,6 @@ export class BibleService{
   if(data.versao!==codigo||!Array.isArray(data.versos)||!data.credito)throw new Error("A fonte não confirmou a tradução.");
   const versiculos:VersiculoBiblia[]=data.versos.filter((v:{numero:number})=>!selected||selected.has(v.numero)).map((v:{numero:number;texto:string},i:number)=>({id:i+1,traducao_id:codigo,livro_numero:bookCodes.indexOf(livroCodigo)+1,livro:r.livro,livro_abreviado:r.livroAbreviado,capitulo:r.capitulo,versiculo:v.numero,texto:v.texto}));
   if(!versiculos.length)throw new Error("Texto bíblico não encontrado.");
-  return {referencia:formatar(r),traducao:{id:codigo,codigo,nome:opcao.nome,idioma:"pt-BR",provedor:opcao.local?"LOCAL":"API_BIBLE",licenca:data.credito,fonte:opcao.fonte,atribuicao:data.credito,ativa:true},livro:r.livro,livroAbreviado:r.livroAbreviado,capitulo:r.capitulo,versiculoInicial:inicio,versiculoFinal:versiculos.at(-1)!.versiculo,versiculos};
+  return {referencia:formatar(r),traducao:{id:codigo,codigo,nome:opcao.nome,idioma:"pt-BR",provedor:data.provider==="LOCAL"?"LOCAL":"API_BIBLE",licenca:data.credito,fonte:opcao.fonte,atribuicao:data.credito,ativa:true},livro:r.livro,livroAbreviado:r.livroAbreviado,capitulo:r.capitulo,versiculoInicial:inicio,versiculoFinal:versiculos.at(-1)!.versiculo,versiculos,fumsToken:typeof data.fumsToken==="string"?data.fumsToken:undefined};
  }
 }
