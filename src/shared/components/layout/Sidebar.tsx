@@ -16,6 +16,7 @@ import {
     Settings,
     Building2,
     HeartHandshake,
+    Activity,
 } from "lucide-react";
 
 import { useAuth } from "@/modules/auth/hooks/useAuth";
@@ -233,6 +234,14 @@ export function Sidebar({
                             to="/administracao/aprovacoes"
                             icon={UserCog}
                             label="Autorização"
+                            permission="APROVAR_USUARIOS"
+                            onNavigate={onNavigate}
+                        />}
+
+                        {pessoa?.perfil === "ADMIN" && <MenuItem
+                            to="/administracao/consumo-biblico"
+                            icon={Activity}
+                            label="Consumo bíblico"
                             permission="APROVAR_USUARIOS"
                             onNavigate={onNavigate}
                         />}
