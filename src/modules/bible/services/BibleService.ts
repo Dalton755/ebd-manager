@@ -4,14 +4,10 @@ const CHAVE_PREFERENCIA="ebd:traducao-biblica";
 export type OpcaoTraducaoBiblia={codigo:string;abreviacao:string;nome:string;credito:string;fonte:string;local:boolean};
 const editions=[
  ["ARC","Almeida Revista e Corrigida","Sociedade Bíblica do Brasil"],
- ["ACF","Almeida Corrigida Fiel","Sociedade Bíblica Trinitariana do Brasil"],
  ["ARA","Almeida Revista e Atualizada","Sociedade Bíblica do Brasil"],
- ["NVI","Nova Versão Internacional","Biblica"],
- ["AEC","Almeida Edição Contemporânea","Editora Vida"],
- ["NAA","Nova Almeida Atualizada","Sociedade Bíblica do Brasil"],
- ["ALM1911","Almeida 1911 (alternativa livre)","Midvash / Almeida 1911"]
+ ["NAA","Nova Almeida Atualizada","Sociedade Bíblica do Brasil"]
 ];
-export const VERSOES_BIBLICAS:OpcaoTraducaoBiblia[]=editions.map(([codigo,nome,fonte])=>({codigo,abreviacao:codigo,nome,credito:fonte,fonte,local:codigo!=="ALM1911"}));
+export const VERSOES_BIBLICAS:OpcaoTraducaoBiblia[]=editions.map(([codigo,nome,fonte])=>({codigo,abreviacao:codigo,nome,credito:fonte,fonte,local:false}));
 const CODIGOS_LIVROS:
     Record<string, string> = {
         "Gênesis": "GN",
@@ -89,15 +85,14 @@ const usfm="GEN EXO LEV NUM DEU JOS JDG RUT 1SA 2SA 1KI 2KI 1CH 2CH EZR NEH EST 
 function formatar(r:ReferenciaBiblica){const a=r.versiculoInicial,b=r.versiculoFinal??a;return r.livro+" "+r.capitulo+(r.versiculosSelecionados?.length?":"+r.versiculosSelecionados.join(","):a===null?"":":"+a+(a===b?"":"-"+b));}
 export class BibleService{
  static listarTraducoes(){return VERSOES_BIBLICAS;}
- static obterTraducaoPreferida(){const saved=typeof window==="undefined"?null:window.localStorage.getItem(CHAVE_PREFERENCIA);return VERSOES_BIBLICAS.some(v=>v.codigo===saved)?saved!:"ALM1911";}
+ static obterTraducaoPreferida(){const saved=typeof window==="undefined"?null:window.localStorage.getItem(CHAVE_PREFERENCIA);return VERSOES_BIBLICAS.some(v=>v.codigo===saved)?saved!:"ARC";}
  static salvarTraducaoPreferida(codigo:string){if(typeof window!=="undefined"&&VERSOES_BIBLICAS.some(v=>v.codigo===codigo))window.localStorage.setItem(CHAVE_PREFERENCIA,codigo);}
  static obterLinkExterno(r:ReferenciaBiblica,codigo:string):string|null{
   const book=CODIGOS_LIVROS[r.livro],index=bookCodes.indexOf(book);if(index<0)return null;
-  const ids:Record<string,string>={ARC:"212",ARA:"1608",NVI:"129",NAA:"1840"};
+  const ids:Record<string,string>={ARC:"212",ARA:"1608",NAA:"1840"};
   const a=r.versiculoInicial,b=r.versiculoFinal??a;
   const range=r.versiculosSelecionados?.length?r.versiculosSelecionados.join(","):a===null?"":a+(b!==a?"-"+b:"");
   if(ids[codigo])return "https://www.bible.com/pt/bible/"+ids[codigo]+"/"+usfm[index]+"."+r.capitulo+(range?"."+range:"");
-  if(codigo==="ACF")return "https://www.bibliaonline.com.br/acf/busca?q="+encodeURIComponent(formatar(r));
   return null;
  }
  static async buscarPassagem(r:ReferenciaBiblica,codigo=BibleService.obterTraducaoPreferida()):Promise<PassagemBiblica>{
