@@ -618,6 +618,9 @@ export function DashboardIgrejaPage({
         return (
 
             <div className="space-y-6">
+                <div className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs leading-relaxed text-blue-900">
+                Indicadores preliminares do D1: somente aulas encerradas com algum registro de presença entram no cálculo. Usamos os vínculos atuais de classe e excluímos check-ins pendentes da frequência. O histórico anterior à migração e as transferências antigas ainda não foram recuperados. Ausência de registro não comprova falta.
+            </div>
 
                 {/* ================================================= */}
                 {/* NAVEGAÇÃO */}
@@ -673,7 +676,7 @@ export function DashboardIgrejaPage({
 
                             <UserRound size={14} />
 
-                            Plano Igreja • Análise individual
+                            EBD Manager • Análise individual
 
                         </div>
 
@@ -1706,6 +1709,21 @@ export function DashboardIgrejaPage({
 
     return (
         <div className="space-y-4 sm:space-y-6">
+            <div className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs leading-relaxed text-blue-900">
+                Indicadores preliminares do D1: somente aulas encerradas com algum registro de presença entram no cálculo. Usamos os vínculos atuais de classe e excluímos check-ins pendentes da frequência. O histórico anterior à migração e as transferências antigas ainda não foram recuperados. Ausência de registro não comprova falta.
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+                <Link to="/presencas" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-900">
+                    <p className="text-xs font-semibold">Check-ins pendentes</p>
+                    <p className="mt-1 text-2xl font-black">{resumo?.pendentes ?? "—"}</p>
+                    <p className="mt-1 text-xs">Consultar registros</p>
+                </Link>
+                <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                    <p className="text-xs font-semibold text-slate-500">Frequência apurada</p>
+                    <p className="mt-1 text-2xl font-black text-slate-900">{resumo?.totalEsperado ? resumo.frequencia + "%" : "—"}</p>
+                    <p className="mt-1 text-xs text-slate-500">{resumo?.aulasComRegistros ?? 0} aulas com registros</p>
+                </div>
+            </div>
 
             {/* ================================================= */}
             {/* MOBILE — RESUMO EXECUTIVO */}
@@ -2255,7 +2273,7 @@ export function DashboardIgrejaPage({
 
                                 <ShieldCheck size={14} />
 
-                                Plano Igreja
+                                EBD Manager
 
                             </div>
 
@@ -4146,7 +4164,7 @@ export function DashboardIgrejaPage({
                     <div>
 
                         <p className="text-sm font-semibold text-slate-700">
-                            EBD Manager • Plano Igreja
+                            EBD Manager • EBD Manager
                         </p>
 
                         <p className="text-xs text-slate-400">
@@ -4167,6 +4185,17 @@ export function DashboardIgrejaPage({
 
             </div>
 
+            <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <h2 className="font-bold text-slate-900">Evolução por aula</h2>
+                <p className="text-xs text-slate-500">Presenças validadas sobre vínculos elegíveis no período selecionado.</p>
+                <div className="mt-4 space-y-3">
+                    {resumo?.evolucaoAulas?.length ? resumo.evolucaoAulas.slice(-20).map(aula=><div key={aula.id}>
+                        <div className="flex justify-between gap-3 text-sm"><span className="min-w-0"><strong>Aula {aula.numero} — {aula.titulo}</strong><span className="block text-xs text-slate-500">{aula.classe} • {formatarData(aula.data)}</span></span><span className="shrink-0 font-bold">{aula.esperados ? aula.frequencia+"%" : "—"}</span></div>
+                        <div className="mt-2 h-2 rounded-full bg-slate-100"><div className="h-2 rounded-full bg-blue-600" style={{width:aula.frequencia+"%"}}/></div>
+                        <p className="mt-1 text-xs text-slate-500">{aula.presencas} de {aula.esperados} vínculos avaliáveis</p>
+                    </div>) : <p className="text-sm text-slate-500">Ainda não há aulas encerradas com registros neste período.</p>}
+                </div>
+            </section>
         </div>
     );
 }
