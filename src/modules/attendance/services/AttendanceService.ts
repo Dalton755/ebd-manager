@@ -1,6 +1,10 @@
 import { AttendanceRepository } from "../repositories/AttendanceRepository";
 
 export class AttendanceService {
+  static async listarAlunosDaAula(aulaId: string) {
+    return AttendanceRepository.listarAlunosDaAula(aulaId);
+  }
+
 
   static async listarPorAula(
     aulaId: string
