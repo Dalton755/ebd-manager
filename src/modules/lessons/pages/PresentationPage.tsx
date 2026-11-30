@@ -1223,6 +1223,34 @@ export function PresentationPage() {
         }
     }
 
+    // Report actual displayed API.Bible passages using anonymous device/session IDs.
+    useEffect(() => {
+        const token = passagemBiblica?.fumsToken;
+        if (!token || !referenciaSelecionada || carregandoPassagem || erroPassagem) return;
+        const timer = window.setTimeout(() => {
+            try {
+                const getId = (storage: Storage, key: string) => {
+                    const existing = storage.getItem(key);
+                    if (existing) return existing;
+                    const id = crypto.randomUUID();
+                    storage.setItem(key, id);
+                    return id;
+                };
+                const params = new URLSearchParams({
+                    t: token,
+                    dId: getId(localStorage, "ebd:fums-device"),
+                    sId: getId(sessionStorage, "ebd:fums-session"),
+                });
+                void fetch("https://fums.api.bible/f3?" + params.toString(), {
+                    mode: "no-cors", credentials: "omit", referrerPolicy: "no-referrer", keepalive: true,
+                }).catch(() => {});
+            } catch (error) {
+                console.warn("Não foi possível registrar a leitura bíblica.", error);
+            }
+        }, 0);
+        return () => window.clearTimeout(timer);
+    }, [passagemBiblica?.fumsToken, referenciaSelecionada, carregandoPassagem, erroPassagem]);
+
     async function carregarPassagemBiblica(
         referencia: ReferenciaBiblica,
         codigoTraducao: string
