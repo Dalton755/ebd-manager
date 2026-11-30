@@ -1,305 +1,39 @@
-import { useEffect, useState } from "react";
-import { Bell, Check } from "lucide-react";
-
-import { useAuth } from "@/modules/auth/hooks/useAuth";
-import { NotificationService } from "@/modules/notifications/services/NotificationService";
-import type { Notificacao } from "@/modules/notifications/repositories/NotificationRepository";
-
-export function NotificationBell() {
-
-    const { pessoa } = useAuth();
-
-    const [notificacoes, setNotificacoes] =
-        useState<Notificacao[]>([]);
-
-    const [aberto, setAberto] =
-        useState(false);
-
-    const [carregando, setCarregando] =
-        useState(false);
-
-
-    async function carregarNotificacoes() {
-
-        if (!pessoa?.id) {
-            return;
-        }
-
-        try {
-
-            setCarregando(true);
-
-            const dados =
-                await NotificationService.listarPorPessoa(
-                    pessoa.id
-                );
-
-            setNotificacoes(dados);
-
-        } catch (error) {
-
-            console.error(
-                "Erro ao carregar notificações:",
-                error
-            );
-
-        } finally {
-
-            setCarregando(false);
-
-        }
-    }
-
-
-    useEffect(() => {
-
-        carregarNotificacoes();
-
-    }, [pessoa?.id]);
-
-
-    const naoLidas =
-        notificacoes.filter(
-            (notificacao) =>
-                !notificacao.lida
-        ).length;
-
-
-    async function abrirNotificacao(
-        notificacao: Notificacao
-    ) {
-
-        try {
-
-            if (!notificacao.lida) {
-
-                await NotificationService.marcarComoLida(
-                    notificacao.id
-                );
-
-                setNotificacoes(
-                    (anteriores) =>
-                        anteriores.map(
-                            (item) =>
-                                item.id === notificacao.id
-                                    ? {
-                                        ...item,
-                                        lida: true,
-                                    }
-                                    : item
-                        )
-                );
-            }
-
-        } catch (error) {
-
-            console.error(
-                "Erro ao marcar notificação como lida:",
-                error
-            );
-
-        }
-    }
-
-
-    return (
-
-        <div className="relative">
-
-            {/* SINO */}
-
-            <button
-                type="button"
-                onClick={() => setAberto(!aberto)}
-                className="relative rounded-full p-2 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-                aria-label="Notificações"
-            >
-
-                <Bell size={21} />
-
-                {naoLidas > 0 && (
-
-                    <span
-                        className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white"
-                    >
-                        {naoLidas > 9
-                            ? "9+"
-                            : naoLidas}
-                    </span>
-
-                )}
-
-            </button>
-
-
-            {/* PAINEL */}
-
-            {aberto && (
-
-                <>
-
-                    {/* Área para fechar ao clicar fora */}
-
-                    <button
-                        type="button"
-                        aria-label="Fechar notificações"
-                        onClick={() => setAberto(false)}
-                        className="fixed inset-0 z-40 cursor-default"
-                    />
-
-
-                    <div
-                        className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
-                    >
-
-                        {/* CABEÇALHO */}
-
-                        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-
-                            <div>
-
-                                <h3 className="font-semibold text-slate-800">
-                                    Notificações
-                                </h3>
-
-                                {naoLidas > 0 && (
-
-                                    <p className="text-xs text-slate-500">
-                                        {naoLidas} não lida
-                                        {naoLidas !== 1
-                                            ? "s"
-                                            : ""}
-                                    </p>
-
-                                )}
-
-                            </div>
-
-                            <Bell
-                                size={18}
-                                className="text-slate-400"
-                            />
-
-                        </div>
-
-
-                        {/* CONTEÚDO */}
-
-                        <div className="max-h-96 overflow-y-auto">
-
-                            {carregando && (
-
-                                <div className="px-4 py-8 text-center text-sm text-slate-500">
-                                    Carregando...
-                                </div>
-
-                            )}
-
-
-                            {!carregando &&
-                                notificacoes.length === 0 && (
-
-                                    <div className="px-4 py-8 text-center text-sm text-slate-500">
-
-                                        <Bell
-                                            size={28}
-                                            className="mx-auto mb-2 text-slate-300"
-                                        />
-
-                                        Nenhuma notificação.
-
-                                    </div>
-
-                                )}
-
-
-                            {!carregando &&
-                                notificacoes.map(
-                                    (notificacao) => (
-
-                                        <button
-                                            key={notificacao.id}
-                                            type="button"
-                                            onClick={() =>
-                                                abrirNotificacao(
-                                                    notificacao
-                                                )
-                                            }
-                                            className={`w-full border-b border-slate-100 px-4 py-3 text-left transition hover:bg-slate-50 ${
-                                                notificacao.lida
-                                                    ? "bg-white"
-                                                    : "bg-blue-50/50"
-                                            }`}
-                                        >
-
-                                            <div className="flex gap-3">
-
-                                                <div
-                                                    className={`mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-                                                        notificacao.lida
-                                                            ? "bg-slate-100 text-slate-400"
-                                                            : "bg-blue-100 text-blue-700"
-                                                    }`}
-                                                >
-
-                                                    {notificacao.lida
-                                                        ? (
-                                                            <Check
-                                                                size={16}
-                                                            />
-                                                        )
-                                                        : (
-                                                            <Bell
-                                                                size={16}
-                                                            />
-                                                        )}
-
-                                                </div>
-
-
-                                                <div className="min-w-0 flex-1">
-
-                                                    <p
-                                                        className={`text-sm ${
-                                                            notificacao.lida
-                                                                ? "font-medium text-slate-600"
-                                                                : "font-semibold text-slate-800"
-                                                        }`}
-                                                    >
-                                                        {notificacao.titulo}
-                                                    </p>
-
-
-                                                    <p className="mt-1 text-xs leading-5 text-slate-500">
-                                                        {notificacao.mensagem}
-                                                    </p>
-
-
-                                                    <p className="mt-1 text-[10px] text-slate-400">
-                                                        {new Date(
-                                                            notificacao.created_at
-                                                        ).toLocaleString(
-                                                            "pt-BR"
-                                                        )}
-                                                    </p>
-
-                                                </div>
-
-                                            </div>
-
-                                        </button>
-
-                                    )
-                                )}
-
-                        </div>
-
-                    </div>
-
-                </>
-
-            )}
-
-        </div>
-    );
+import {useCallback,useEffect,useState} from "react";
+import {Bell,Check,CheckCheck,X} from "lucide-react";
+import {useNavigate,useLocation} from "react-router-dom";
+import {useAuth} from "@/modules/auth/hooks/useAuth";
+import {NotificationService} from "@/modules/notifications/services/NotificationService";
+import type {Inbox,Notificacao} from "@/modules/notifications/repositories/NotificationRepository";
+export function NotificationBell(){
+ const {pessoa}=useAuth();
+ const navigate=useNavigate(),location=useLocation();
+ const [inbox,setInbox]=useState<Inbox>({items:[],nao_lidas:0});
+ const [open,setOpen]=useState(false),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+ const refresh=useCallback(async()=>{
+  if(!pessoa?.id)return;
+  try{setInbox(await NotificationService.buscarInbox());setError("");}
+  catch{setError("Não foi possível carregar notificações.");}
+ },[pessoa?.id]);
+ useEffect(()=>{void refresh();const timer=window.setInterval(()=>{if(!document.hidden)void refresh();},30000);return()=>window.clearInterval(timer);},[refresh,location.pathname]);
+ useEffect(()=>setOpen(false),[location.pathname,location.search]);
+ async function read(item:Notificacao){
+  try{if(!item.lida)await NotificationService.marcarComoLida(item.id);void refresh();setOpen(false);if(item.url.startsWith("/")&&!item.url.startsWith("//"))navigate(item.url);}
+  catch{setError("Não foi possível marcar a notificação.");}
+ }
+ async function all(){setBusy(true);try{await NotificationService.marcarTodasComoLidas();await refresh();}catch{setError("Não foi possível marcar todas.");}finally{setBusy(false);}}
+ return <div className="relative">
+  <button type="button" aria-label="Notificações" aria-expanded={open} onClick={()=>{setOpen(!open);if(!open)void refresh();}} className="relative rounded-full p-2 text-slate-600 hover:bg-slate-100">
+   <Bell size={21}/>{inbox.nao_lidas>0&&<span className="absolute -right-0.5 -top-0.5 rounded-full bg-red-600 px-1 text-[10px] font-bold text-white">{inbox.nao_lidas>99?"99+":inbox.nao_lidas}</span>}
+  </button>
+  {open&&<>
+   <button type="button" aria-label="Fechar notificações" onClick={()=>setOpen(false)} className="fixed inset-0 z-40"/>
+   <section aria-label="Caixa de notificações" className="fixed inset-x-2 top-[3.75rem] z-50 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96">
+    <div className="flex items-center justify-between border-b border-slate-100 p-3"><div><h3 className="font-bold text-slate-900">Notificações</h3><p className="text-xs text-slate-500">{inbox.nao_lidas} não lidas</p></div><button type="button" aria-label="Fechar" onClick={()=>setOpen(false)} className="p-2"><X size={18}/></button></div>
+    <div className="flex justify-between gap-2 border-b border-slate-100 p-2 text-xs"><button type="button" onClick={()=>void refresh()} className="rounded-lg px-2 py-2 text-blue-700">Atualizar</button><button type="button" disabled={busy||!inbox.nao_lidas} onClick={()=>void all()} className="flex items-center gap-1 rounded-lg px-2 py-2 text-blue-700 disabled:opacity-40"><CheckCheck size={15}/>Marcar todas como lidas</button></div>
+    <div className="max-h-[55dvh] overflow-y-auto overscroll-contain">
+     {error?<p role="alert" className="p-4 text-sm text-red-700">{error}</p>:inbox.items.length===0?<p className="p-8 text-center text-sm text-slate-500">Nenhuma notificação.</p>:inbox.items.map(item=><button key={item.id} type="button" onClick={()=>void read(item)} className={"flex w-full gap-3 border-b border-slate-100 p-4 text-left "+(item.lida?"bg-white":"bg-blue-50")}><span className="shrink-0 text-blue-600">{item.lida?<Check size={18}/>:<Bell size={18}/>}</span><span className="min-w-0"><span className="block text-sm font-semibold text-slate-900">{item.titulo}</span><span className="mt-1 block break-words text-xs text-slate-600">{item.mensagem}</span><span className="mt-1 block text-[10px] text-slate-400">{new Date(item.created_at).toLocaleString("pt-BR")}</span></span></button>)}
+    </div>
+   </section>
+  </>}
+ </div>;
 }
