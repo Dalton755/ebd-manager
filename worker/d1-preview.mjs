@@ -1,3 +1,4 @@
+import { bible } from "./bible-preview.mjs";
 import { presentations } from "./presentations-preview.mjs";
 import { lessonImages } from "./lesson-images-preview.mjs";
 import { lessons } from "./lessons-preview.mjs";
@@ -14,18 +15,19 @@ export default {
     const { pathname } = new URL(request.url);
     if (pathname === "/api/health") {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
-      if (!env.DB) return json({ environment: "preview", revision: "presentation-r2-v1", r2_binding_present: !!env.MEDIA, binding_present: false, d1_connected: false, migration_complete: false }, 503);
+      if (!env.DB) return json({ environment: "preview", revision: "bible-reference-v1", r2_binding_present: !!env.MEDIA, binding_present: false, d1_connected: false, migration_complete: false }, 503);
       try {
         const result = await env.DB.prepare("SELECT 1 AS ok").first();
         const connected = result?.ok === 1;
-        return json({ environment: "preview", revision: "presentation-r2-v1", r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: connected, migration_complete: false }, connected ? 200 : 503);
+        return json({ environment: "preview", revision: "bible-reference-v1", r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: connected, migration_complete: false }, connected ? 200 : 503);
       } catch {
-        return json({ environment: "preview", revision: "presentation-r2-v1", r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: false, migration_complete: false }, 503);
+        return json({ environment: "preview", revision: "bible-reference-v1", r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: false, migration_complete: false }, 503);
       }
     }
     if (pathname.startsWith("/api/auth/")) return auth(request, env);
     if (pathname === "/api/class-access/join") return json({error:"Solicite autorização à sua igreja."},410);
     if (pathname.startsWith("/api/access/")) return access(request, env);
+    if (pathname === "/api/bible/passage") return bible(request, env);
     if (pathname.startsWith("/api/presentations/")) return presentations(request, env);
     if (pathname.startsWith("/api/lesson-images/")) return lessonImages(request, env);
     if (pathname.startsWith("/api/lessons/")) return lessons(request, env);
