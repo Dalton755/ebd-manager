@@ -11,17 +11,14 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "@/modules/auth/hooks/useAuth";
-import { supabase } from "@/shared/lib/supabase/client";
+
 import { useFormDraft } from "@/shared/hooks/useFormDraft";
 
 export function CheckinConfigurationPage() {
 
     const { pessoa } = useAuth();
 
-    const [configuracaoId, setConfiguracaoId] =
-        useState<string | null>(null);
-
-    const {
+const {
         valores: formulario,
         setValores: setFormulario,
         limparRascunho,
@@ -100,37 +97,13 @@ export function CheckinConfigurationPage() {
                 setLoading(true);
                 setErro("");
 
-                const {
-                    data,
-                    error,
-                } =
-                    await supabase
-                        .schema("ebd")
-                        .from("configuracoes_checkin")
-                        .select(`
-                            id,
-                            nome,
-                            latitude,
-                            longitude,
-                            raio_metros,
-                            ativo
-                        `)
-                        .eq(
-                            "igreja_id",
-                            pessoa.igreja_id
-                        )
-                        .eq("ativo", true)
-                        .maybeSingle();
-
-                if (error) {
-                    throw error;
-                }
+                const response = await fetch("/api/attendance/config", { credentials: "same-origin", cache: "no-store" });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || "Não foi possível carregar a configuração.");
 
                 if (!data) {
                     return;
                 }
-
-                setConfiguracaoId(data.id);
 
                 const chaveRascunho =
                     `configuracao-checkin-${pessoa.igreja_id}`;
@@ -336,7 +309,7 @@ export function CheckinConfigurationPage() {
         }
 
         if (
-            !Number.isFinite(latitudeNumero) ||
+            !latitude.trim() || !Number.isFinite(latitudeNumero) ||
             latitudeNumero < -90 ||
             latitudeNumero > 90
         ) {
@@ -349,7 +322,7 @@ export function CheckinConfigurationPage() {
         }
 
         if (
-            !Number.isFinite(longitudeNumero) ||
+            !longitude.trim() || !Number.isFinite(longitudeNumero) ||
             longitudeNumero < -180 ||
             longitudeNumero > 180
         ) {
@@ -390,49 +363,14 @@ export function CheckinConfigurationPage() {
                     pessoa.igreja_id,
             };
 
-            if (configuracaoId) {
-
-                const {
-                    error,
-                } =
-                    await supabase
-                        .schema("ebd")
-                        .from("configuracoes_checkin")
-                        .update(dados)
-                        .eq(
-                            "id",
-                            configuracaoId
-                        )
-                        .eq(
-                            "igreja_id",
-                            pessoa.igreja_id
-                        );
-
-                if (error) {
-                    throw error;
-                }
-
-            } else {
-
-                const {
-                    data,
-                    error,
-                } =
-                    await supabase
-                        .schema("ebd")
-                        .from("configuracoes_checkin")
-                        .insert(dados)
-                        .select("id")
-                        .single();
-
-                if (error) {
-                    throw error;
-                }
-
-                setConfiguracaoId(
-                    data.id
-                );
-            }
+            const response = await fetch("/api/attendance/config", {
+                method: "PUT",
+                credentials: "same-origin",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(dados),
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || "Não foi possível salvar a configuração.");
 
             limparRascunho();
 
