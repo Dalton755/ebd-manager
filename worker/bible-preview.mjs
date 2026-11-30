@@ -26,30 +26,54 @@ async function api(env,path){
  }
  throw failure("upstream_redirect",null,"too_many_redirects");
 }
-const PASSAGE_TTL=7*86400,CATALOG_TTL=86400;
+const PASSAGE_TTL=14*86400,CATALOG_TTL=86400;
 async function cacheKey(env,origin,path){
  const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(String(env.BIBLE_API_KEY??"").trim()));
  const namespace=Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,"0")).join("");
- return new Request(origin+"/api/bible/cache-internal/v4/"+namespace+"/"+path,{method:"GET"});
+ return {db:namespace+"/"+path,edge:new Request(origin+"/api/bible/cache-internal/v4/"+namespace+"/"+path,{method:"GET"})};
+}
+function fresh(payload,validate){
+ return Number.isFinite(payload?.expires)&&payload.expires>Date.now()&&validate(payload.value);
+}
+async function saveD1(env,key,payload){
+ try{
+  await env.DB.batch([
+   env.DB.prepare("INSERT INTO biblia_cache(chave,conteudo,expira_em) VALUES(?,?,?) ON CONFLICT(chave) DO UPDATE SET conteudo=excluded.conteudo,expira_em=excluded.expira_em WHERE excluded.expira_em>=biblia_cache.expira_em").bind(key,JSON.stringify(payload.value),payload.expires),
+   env.DB.prepare("DELETE FROM biblia_cache WHERE chave IN (SELECT chave FROM biblia_cache WHERE expira_em<=? ORDER BY expira_em LIMIT 100)").bind(Date.now())
+  ]);
+  return true;
+ }catch{return false;}
 }
 async function cached(env,origin,path,ttl,loader,validate){
- let store,key;
+ const key=await cacheKey(env,origin,path);
+ try{
+  const row=await env.DB.prepare("SELECT conteudo,expira_em FROM biblia_cache WHERE chave=? AND expira_em>?").bind(key.db,Date.now()).first();
+  if(row){
+   const payload={value:JSON.parse(row.conteudo),expires:row.expira_em};
+   if(fresh(payload,validate))return {value:payload.value,source:"d1"};
+  }
+ }catch{ /* Migration not applied or temporary D1 error: use edge cache. */ }
+ let store;
  try{
   store=await caches.open("ebd-bible-authorized-v4");
-  key=await cacheKey(env,origin,path);
-  const hit=await store.match(key);
+  const hit=await store.match(key.edge);
   if(hit){
    const payload=await hit.json();
-   if(Number.isFinite(payload?.expires)&&payload.expires>Date.now()&&validate(payload.value))return {value:payload.value,source:"cache"};
-   await store.delete(key);
+   if(fresh(payload,validate)){
+    await saveD1(env,key.db,payload);
+    return {value:payload.value,source:"cache"};
+   }
+   await store.delete(key.edge);
   }
- }catch{ /* Cache unavailable: preserve normal API behavior. */ }
+ }catch{ /* Edge cache may not be available in every environment. */ }
  const value=await loader();
  if(!validate(value))throw failure("cache_validation",null,"invalid_payload");
- if(store&&key){
+ const payload={value,expires:Date.now()+ttl*1000};
+ await saveD1(env,key.db,payload);
+ if(store){
   try{
-   await store.put(key,Response.json({value,expires:Date.now()+ttl*1000},{headers:{"Cache-Control":"public, max-age="+ttl}}));
-  }catch{ /* A cache failure must not block Bible reading. */ }
+   await store.put(key.edge,Response.json(payload,{headers:{"Cache-Control":"public, max-age="+ttl}}));
+  }catch{ /* Storage failure must not block valid Bible reading. */ }
  }
  return {value,source:"api"};
 }
@@ -115,14 +139,14 @@ export async function bible(req,env){
    if(!env.BIBLE_API_KEY)return json({configured:false,connected:false});
    stage="catalog";
    const {value:rows,source}=await catalog(env,origin);
-   const result={configured:true,connected:true,total_portugues:rows.length,catalog_source:source,cache_ttl_days:7,versions:versions.map(v=>{const found=rows.filter(r=>r.id===enabled[v]);return {codigo:v,disponivel:found.length===1,opcoes:found.map(r=>({id:r.id,nome:r.nameLocal||r.name,sigla:r.abbreviationLocal||r.abbreviation}))};})};
+   const result={configured:true,connected:true,total_portugues:rows.length,catalog_source:source,cache_ttl_days:14,d1_cache_ready:await env.DB.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type='table' AND name='biblia_cache'").first().then(r=>r?.ok===1).catch(()=>false),versions:versions.map(v=>{const found=rows.filter(r=>r.id===enabled[v]);return {codigo:v,disponivel:found.length===1,opcoes:found.map(r=>({id:r.id,nome:r.nameLocal||r.name,sigla:r.abbreviationLocal||r.abbreviation}))};})};
    if(new URL(req.url).searchParams.get("test")==="1"){
     stage="cache_test";
     const edition=rows.find(r=>r.id===enabled.ARC);
     if(!edition)return json({...result,cache_test:{error:"ARC não está disponível."}},409);
     const first=await passageCached(env,origin,edition,books.indexOf("EF"),4,7,7);
     const second=await passageCached(env,origin,edition,books.indexOf("EF"),4,7,7);
-    result.cache_test={referencia:"Efésios 4:7",versao:"ARC",primeira:first.source,segunda:second.source,cache_confirmado:second.source==="cache",texto_confirmado:first.value.versos.some(x=>x.numero===7)};
+    result.cache_test={referencia:"Efésios 4:7",versao:"ARC",primeira:first.source,segunda:second.source,cache_confirmado:["d1","cache"].includes(second.source),d1_confirmado:second.source==="d1",texto_confirmado:first.value.versos.some(x=>x.numero===7)};
    }
    return json(result);
   }
