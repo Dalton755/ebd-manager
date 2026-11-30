@@ -2886,9 +2886,7 @@ const pdf =
             className={
                 telaCheiaAtiva
                     ? "relative flex h-dvh w-screen flex-col overflow-hidden bg-slate-950 text-white"
-                    : pessoa?.perfil && pessoa.perfil !== "ADMIN"
-                        ? "relative flex h-[calc(100dvh-9.5rem)] min-h-[360px] flex-col overflow-hidden rounded-2xl bg-slate-950 text-white md:h-[calc(100dvh-1rem)] md:min-h-[520px]"
-                        : "relative flex h-[calc(100dvh-1rem)] min-h-[520px] flex-col overflow-hidden rounded-2xl bg-slate-950 text-white"
+                    : "relative flex h-[calc(100dvh-9rem-env(safe-area-inset-bottom,0px))] min-h-0 flex-col overflow-hidden rounded-2xl bg-slate-950 text-white sm:h-[calc(100dvh-10rem-env(safe-area-inset-bottom,0px))] md:h-[calc(100dvh-7rem)]"
             }
         >
 
@@ -3400,7 +3398,7 @@ const pdf =
                                 aria-label={
                                     `Abrir ${referencia.rotulo}`
                                 }
-                                className="absolute z-30 cursor-pointer touch-manipulation rounded border border-blue-300/80 bg-blue-400/20 transition active:bg-blue-400/40 hover:bg-blue-400/30"
+                                className="absolute z-30 cursor-pointer touch-manipulation rounded border-0 bg-transparent p-0 shadow-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500 [-webkit-tap-highlight-color:transparent]"
                                 style={{
                                     left:
                                         `${referencia.left * 100}%`,
@@ -3864,7 +3862,7 @@ const pdf =
 
             {!telaCheiaAtiva && (
 
-                <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-white/10 px-3 py-3 sm:px-5">
+                <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-white/10 px-3 pb-4 pt-3 sm:px-5">
 
                     <button
                         type="button"
