@@ -3,7 +3,7 @@ const reply=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Contro
 const err=(error,status)=>reply({error},status);
 const rolesRead=["ADMIN","SUPERINTENDENTE","PASTOR","SECRETARIO","PROFESSOR"];
 const rolesWrite=["ADMIN","SUPERINTENDENTE"];
-const view=(row,role)=>{const {codigo_acesso,...rest}=row;return {...rest,ativa:row.ativa===1,...(role!=="PASTOR"?{codigo_acesso}:{})};};
+const view=(row)=>{const {codigo_acesso,...rest}=row;return {...rest,ativa:row.ativa===1};};
 const fields="id,igreja_id,nome,descricao,idade_minima,idade_maxima,cor,codigo_acesso,ativa,created_at,updated_at";
 export async function classes(req,env) {
  try{
