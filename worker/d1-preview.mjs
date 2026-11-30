@@ -10,10 +10,24 @@ import { lessons } from "./lessons-preview.mjs";
 import { people } from "./people-preview.mjs";
 import { access } from "./access-preview.mjs";
 import { classes } from "./classes-preview.mjs";
-import { auth } from "./auth-preview.mjs";
+import { auth, getSession } from "./auth-preview.mjs";
 const json = (data, status = 200) => Response.json(data, {
   status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
 });
+
+async function pushSetup(request,env){
+ const headers={"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"};
+ const html=(body,status=200)=>new Response(body,{status,headers});
+ if(request.method!=="GET")return html("Método inválido.",405);
+ try{
+  const user=await getSession(request,env);
+  if(!user)return html('<meta charset="utf-8"><h1>Entre na conta administrativa</h1><p><a href="/login">Entrar no EBD Manager</a></p><p>Depois, abra novamente o link de configuração.</p>',401);
+  const admin=await env.DB.prepare("SELECT p.id FROM pessoas p JOIN igrejas i ON i.id=p.igreja_id WHERE p.user_id=? AND p.perfil='ADMIN' AND p.status='ATIVO' AND p.ativo=1 AND i.ativa=1").bind(user.id).first();
+  if(!admin)return html('<meta charset="utf-8"><h1>Acesso restrito ao administrador</h1>',403);
+  if(env.PUSH_VAPID_JWK)return html('<meta charset="utf-8"><h1>Chave Push já configurada</h1><p>Não gere outra chave. Volte ao aplicativo e teste os avisos pelo sino.</p><a href="/">Voltar ao EBD Manager</a>');
+  return html("<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Configuração local de avisos</title><style>body{font:16px system-ui;background:#f8fafc;color:#0f172a;max-width:640px;margin:30px auto;padding:20px}button{padding:14px;border:0;border-radius:10px;background:#1d4ed8;color:white;font-size:16px;margin:8px 0}textarea{width:100%;height:180px;font:13px monospace;box-sizing:border-box}p{line-height:1.6}</style><h1>Chave privada de avisos</h1><p>Gere uma chave apenas para este ambiente de homologação. A geração acontece neste navegador, sem enviar a chave a nenhum servidor.</p><p>Copie o JSON para o Secret <strong>PUSH_VAPID_JWK</strong> do Worker Cloudflare. Não compartilhe nem publique esta chave. Não gere outra após configurar, pois isso invalida os dispositivos anteriores.</p><button id=\"generate\">Gerar chave local</button><textarea id=\"key\" readonly hidden autocomplete=\"off\" spellcheck=\"false\"></textarea><button id=\"copy\" hidden>Copiar chave privada</button><p id=\"status\" role=\"status\"></p><script>const g=document.getElementById(\"generate\"),k=document.getElementById(\"key\"),c=document.getElementById(\"copy\"),s=document.getElementById(\"status\");g.onclick=async()=>{try{const pair=await crypto.subtle.generateKey({name:\"ECDSA\",namedCurve:\"P-256\"},true,[\"sign\",\"verify\"]);const j=await crypto.subtle.exportKey(\"jwk\",pair.privateKey);k.value=JSON.stringify(j);k.hidden=false;c.hidden=false;g.disabled=true;s.textContent=\"Chave gerada localmente.\"}catch{s.textContent=\"Não foi possível gerar a chave neste navegador.\"}};c.onclick=async()=>{try{await navigator.clipboard.writeText(k.value);s.textContent=\"Copiado. Cole diretamente no Secret da Cloudflare.\"}catch{k.focus();k.select();s.textContent=\"Selecione e copie manualmente.\"}};</script></html>");
+ }catch{return html('<meta charset="utf-8"><h1>Não foi possível verificar a sessão administrativa.</h1><p>Abra novamente o aplicativo e tente outra vez.</p>',503);}
+}
 
 export default {
   async scheduled(_event,env,ctx){ctx.waitUntil(dispatchPush(env));},
@@ -21,15 +35,16 @@ export default {
     const { pathname } = new URL(request.url);
     if (pathname === "/api/health") {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
-      if (!env.DB) return json({ environment: "preview", revision: "push-d1-v15", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: false, d1_connected: false, migration_complete: false }, 503);
+      if (!env.DB) return json({ environment: "preview", revision: "push-setup-v16", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: false, d1_connected: false, migration_complete: false }, 503);
       try {
         const result = await env.DB.prepare("SELECT 1 AS ok").first();
         const connected = result?.ok === 1;
-        return json({ environment: "preview", revision: "push-d1-v15", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: connected, migration_complete: false }, connected ? 200 : 503);
+        return json({ environment: "preview", revision: "push-setup-v16", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: connected, migration_complete: false }, connected ? 200 : 503);
       } catch {
-        return json({ environment: "preview", revision: "push-d1-v15", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: false, migration_complete: false }, 503);
+        return json({ environment: "preview", revision: "push-setup-v16", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: false, migration_complete: false }, 503);
       }
     }
+    if (pathname === "/api/push/setup") return pushSetup(request,env);
     if (pathname.startsWith("/api/push/")) return pushApi(request,env);
     if (pathname.startsWith("/api/auth/")) return auth(request, env);
     if (pathname === "/api/class-access/join") return json({error:"Solicite autorização à sua igreja."},410);
