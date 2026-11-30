@@ -44,13 +44,41 @@ async function saveD1(env,key,payload){
   return true;
  }catch{return false;}
 }
-async function cached(env,origin,path,ttl,loader,validate){
+// Reuse a valid source passage only if it covers every requested verse.
+async function findCovered(env,prefix,start,end){
+ const offset=prefix.length+1;
+ const result=await env.DB.prepare(`WITH candidatos AS (
+  SELECT conteudo,expira_em,substr(chave,?) AS intervalo
+  FROM biblia_cache WHERE chave>=? AND chave<? AND expira_em>?
+ )
+ SELECT conteudo,expira_em FROM candidatos
+ WHERE CAST(substr(intervalo,1,instr(intervalo,'-')-1) AS INTEGER)<=?
+ AND CAST(substr(intervalo,instr(intervalo,'-')+1) AS INTEGER)>=?
+ ORDER BY expira_em DESC LIMIT 20`).bind(offset,prefix,prefix+"\uffff",Date.now(),start,end).all();
+ for(const row of result.results||[]){
+  try{
+   const payload={value:JSON.parse(row.conteudo),expires:row.expira_em};
+   if(!fresh(payload,validPassage))continue;
+   const numbers=new Set(payload.value.versos.map(x=>x.numero));
+   let complete=true;
+   for(let n=start;n<=end;n++)if(!numbers.has(n)){complete=false;break;}
+   if(complete)return {value:payload.value,source:"d1_interval"};
+  }catch{ /* Ignore corrupt records and continue. */ }
+ }
+ return null;
+}
+async function cached(env,origin,path,ttl,loader,validate,range){
  const key=await cacheKey(env,origin,path);
  try{
   const row=await env.DB.prepare("SELECT conteudo,expira_em FROM biblia_cache WHERE chave=? AND expira_em>?").bind(key.db,Date.now()).first();
   if(row){
    const payload={value:JSON.parse(row.conteudo),expires:row.expira_em};
    if(fresh(payload,validate))return {value:payload.value,source:"d1"};
+  }
+  if(range&&range.end!==200){
+   const prefix=key.db.slice(0,key.db.lastIndexOf(".")+1);
+   const covered=await findCovered(env,prefix,range.start,range.end);
+   if(covered)return covered;
   }
  }catch{ /* Migration not applied or temporary D1 error: use edge cache. */ }
  let store;
@@ -88,7 +116,7 @@ async function catalog(env,origin){
 const validPassage=value=>!!value&&typeof value.credito==="string"&&!!value.credito.trim()&&typeof value.fumsToken==="string"&&!!value.fumsToken&&Array.isArray(value.versos)&&value.versos.length>0&&value.versos.every(x=>Number.isInteger(x.numero)&&x.numero>0&&typeof x.texto==="string"&&!!x.texto.trim());
 async function passageCached(env,origin,edition,idx,c,start,end){
  const path="passages/"+edition.id+"/"+usfm[idx]+"."+c+"."+start+"-"+end;
- return cached(env,origin,path,PASSAGE_TTL,()=>licensedPassage(env,edition,idx,c,start,end),validPassage);
+ return cached(env,origin,path,PASSAGE_TTL,()=>licensedPassage(env,edition,idx,c,start,end),validPassage,{start,end});
 }
 function readVerses(content,chapter){
  const groups=new Map();
@@ -146,7 +174,16 @@ export async function bible(req,env){
     if(!edition)return json({...result,cache_test:{error:"ARC não está disponível."}},409);
     const first=await passageCached(env,origin,edition,books.indexOf("EF"),4,7,7);
     const second=await passageCached(env,origin,edition,books.indexOf("EF"),4,7,7);
-    result.cache_test={referencia:"Efésios 4:7",versao:"ARC",primeira:first.source,segunda:second.source,cache_confirmado:["d1","cache"].includes(second.source),d1_confirmado:second.source==="d1",texto_confirmado:first.value.versos.some(x=>x.numero===7)};
+    result.cache_test={referencia:"Efésios 4:7",versao:"ARC",primeira:first.source,segunda:second.source,cache_confirmado:["d1","d1_interval","cache"].includes(second.source),d1_confirmado:["d1","d1_interval"].includes(second.source),texto_confirmado:first.value.versos.some(x=>x.numero===7)};
+   }
+   if(new URL(req.url).searchParams.get("intervalo")==="1"){
+    stage="interval_test";
+    const edition=rows.find(r=>r.id===enabled.ARC);
+    if(!edition)return json({...result,interval_test:{error:"ARC não está disponível."}},409);
+    const first=await passageCached(env,origin,edition,books.indexOf("EF"),4,7,9);
+    const key=await cacheKey(env,origin,"passages/"+edition.id+"/EPH.4.8-8");
+    const subset=await findCovered(env,key.db.slice(0,key.db.lastIndexOf(".")+1),8,8);
+    result.interval_test={referencia_original:"Efésios 4:7-9",referencia_reutilizada:"Efésios 4:8",primeira:first.source,segunda:subset?.source??null,reuso_confirmado:!!subset,texto_confirmado:!!subset?.value.versos.some(x=>x.numero===8)};
    }
    return json(result);
   }
