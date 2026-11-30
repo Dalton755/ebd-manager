@@ -1,3 +1,4 @@
+import {notifyLesson} from "./notifications-preview.mjs";
 import {getSession} from "./auth-preview.mjs";
 const reply=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const err=(error,status)=>reply({error},status);
@@ -68,7 +69,9 @@ export async function lessons(req,env){
     if(b.cancelada===true){
      if(!id)return err("Aula inválida.",400);
      await env.DB.prepare("UPDATE aulas SET cancelada=1,cancelada_em=?,cancelada_por=?,motivo_cancelamento=?,updated_at=? WHERE id=? AND cancelada=0 AND trimestre_id IN(SELECT id FROM trimestres WHERE igreja_id=?)").bind(now,actor.id,String(b.motivo_cancelamento??"").trim().slice(0,1000)||null,now,id,church).run();
-     return reply(lessonView(await one(lessonSelect+"WHERE t.igreja_id=? AND a.id=?",[church,id])));
+     const updated=lessonView(await one(lessonSelect+"WHERE t.igreja_id=? AND a.id=?",[church,id]));
+     await notifyLesson(env,church,old,updated).catch(e=>console.error("lesson_notification",e?.message));
+     return reply(updated);
     }
     const keys=["trimestre_id","classe_id","numero","titulo","data","hora_inicio","hora_fim","professor_id","link_drive"];
     const d={};for(const k of keys)d[k]=Object.hasOwn(b,k)?b[k]:old?.[k]??null;
@@ -85,7 +88,9 @@ export async function lessons(req,env){
     const lid=id||crypto.randomUUID(), vals=keys.map(k=>d[k]);
     if(id)await env.DB.prepare("UPDATE aulas SET "+keys.map(k=>k+"=?").join(",")+",updated_at=? WHERE id=? AND trimestre_id IN(SELECT id FROM trimestres WHERE igreja_id=?)").bind(...vals,now,id,church).run();
     else await env.DB.prepare("INSERT INTO aulas(id,"+keys.join(",")+",created_at,updated_at) VALUES("+Array(keys.length+3).fill("?").join(",")+")").bind(lid,...vals,now,now).run();
-    return reply(lessonView(await one(lessonSelect+"WHERE t.igreja_id=? AND a.id=?",[church,lid])),id?200:201);
+    const updated=lessonView(await one(lessonSelect+"WHERE t.igreja_id=? AND a.id=?",[church,lid]));
+    await notifyLesson(env,church,old,updated).catch(e=>console.error("lesson_notification",e?.message));
+    return reply(updated,id?200:201);
    }
   }
   return err("Operação indisponível.",404);
