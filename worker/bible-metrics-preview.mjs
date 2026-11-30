@@ -31,8 +31,11 @@ export async function metricsReport(env,actor,user){
   query("referencia,SUM(consultas) AS consultas"," AND origem!='erro' GROUP BY referencia ORDER BY consultas DESC,referencia LIMIT 10").all(),
   query("dia,SUM(consultas) AS consultas,SUM(CASE WHEN origem IN ('d1','d1_interval','cache') THEN consultas ELSE 0 END) AS cache"," AND origem!='erro' GROUP BY dia ORDER BY dia").all(),
  ]);
- const counts={d1:0,d1_interval:0,cache:0,api:0,erro:0};let elapsed=0;
- for(const row of bySource.results||[]){counts[row.origem]=Number(row.consultas)||0;if(row.origem!=="erro")elapsed+=Number(row.tempo_total_ms)||0;}
+ const counts={d1:0,d1_interval:0,cache:0,api:0,erro:0};
+ const times={d1:0,d1_interval:0,cache:0,api:0,erro:0};let elapsed=0;
+ for(const row of bySource.results||[]){if(!Object.hasOwn(counts,row.origem))continue;counts[row.origem]=Number(row.consultas)||0;times[row.origem]=Number(row.tempo_total_ms)||0;if(row.origem!=="erro")elapsed+=times[row.origem];}
+ const avg=(total,count)=>count>0?Math.round(total/count):null;
+ const desempenho={d1:{consultas:counts.d1+counts.d1_interval,tempo_medio_ms:avg(times.d1+times.d1_interval,counts.d1+counts.d1_interval)},api:{consultas:counts.api,tempo_medio_ms:avg(times.api,counts.api)},cache_regional:{consultas:counts.cache,tempo_medio_ms:avg(times.cache,counts.cache)}};
  const reused=counts.d1+counts.d1_interval+counts.cache,success=reused+counts.api;
  let quota=null;
  // Account-wide quota is visible only to the configured platform owner, not every church administrator.
@@ -42,7 +45,7 @@ export async function metricsReport(env,actor,user){
   const calls={catalogo:0,passagem:0};for(const row of totals.results||[])calls[row.tipo]=Number(row.chamadas)||0;
   const tracked=calls.catalogo+calls.passagem;
   const partial=localDay(new Date(config.inicio))>=inicio;
-  quota={limite:5000,chamadas_registradas:tracked,saldo_estimado:Math.max(0,5000-tracked),percentual:Math.round(tracked/50*10)/10,alerta:tracked>=4000,cobertura_parcial:partial,...calls};
+  quota={limite:5000,chamadas_registradas:tracked,saldo_estimado:Math.max(0,5000-tracked),percentual:Math.round(tracked/5000*10000)/100,alerta:tracked>=4000,cobertura_parcial:partial,...calls};
  }
- return {periodo:{inicio,fim,monitoramento_desde:config.inicio},escopo:"igreja",consultas:success+counts.erro,sucesso:success,erros:counts.erro,d1:counts.d1+counts.d1_interval,intervalos:counts.d1_interval,cache_regional:counts.cache,api:counts.api,economia_percentual:success?Math.round(reused/success*1000)/10:0,tempo_medio_ms:success?Math.round(elapsed/success):null,traducoes:byVersion.results||[],referencias:top.results||[],serie:trend.results||[],franquia:quota};
+ return {periodo:{inicio,fim,monitoramento_desde:config.inicio,monitoramento_dia:localDay(new Date(config.inicio))},escopo:"igreja",consultas:success+counts.erro,sucesso:success,erros:counts.erro,d1:counts.d1+counts.d1_interval,intervalos:counts.d1_interval,cache_regional:counts.cache,api:counts.api,economia_percentual:success?Math.round(reused/success*1000)/10:0,tempo_medio_ms:success?Math.round(elapsed/success):null,desempenho,traducoes:byVersion.results||[],referencias:top.results||[],serie:trend.results||[],franquia:quota};
 }
