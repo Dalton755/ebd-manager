@@ -21,5 +21,11 @@
     }
   ],
   "previews": {},
-  "workers_dev": true
+  "workers_dev": true,
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "ebd-manager-media-preview"
+    }
+  ]
 }
