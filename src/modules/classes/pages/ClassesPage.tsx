@@ -221,7 +221,7 @@ export function ClassesPage() {
                             mostrarCodigoAcesso={mostrarCodigoAcesso}
                             onEditar={abrirEdicao}
                             onInativar={abrirInativacao}
-                            onGerenciarAlunos={gerenciarAlunos}
+                            onGerenciarAlunos={podeGerenciar ? gerenciarAlunos : undefined}
                         />
                     )}
 
