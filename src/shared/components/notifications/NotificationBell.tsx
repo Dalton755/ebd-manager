@@ -22,7 +22,7 @@ export function NotificationBell(){
   catch{setError("Não foi possível carregar notificações.");}
  },[pessoa?.id]);
  useEffect(()=>{void refresh();const timer=window.setInterval(()=>{if(!document.hidden)void refresh();},30000);return()=>window.clearInterval(timer);},[refresh,location.pathname]);
- useEffect(()=>setOpen(false),[location.pathname,location.search]);
+ useEffect(()=>setOpen(new URLSearchParams(location.search).get("notificacoes")==="1"),[location.pathname,location.search]);
  async function read(item:Notificacao){
   try{if(!item.lida)await NotificationService.marcarComoLida(item.id);void refresh();setOpen(false);if(item.url.startsWith("/")&&!item.url.startsWith("//"))navigate(item.url);}
   catch{setError("Não foi possível marcar a notificação.");}
