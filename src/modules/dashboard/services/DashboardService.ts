@@ -30,6 +30,7 @@ export type DashboardResumo = {
   aulasSemProfessor: number;
   pendentes: number;
   aulasComRegistros: number;
+  totalEsperado: number;
   evolucaoAulas: {id:string;numero:number|null;titulo:string;data:string;classe:string;esperados:number;presencas:number;frequencia:number}[];
 };
 
@@ -812,6 +813,7 @@ export class DashboardService {
       aulasSemProfessor,
       pendentes:base.registros.filter(r=>r.status_validacao==="PENDENTE").length,
       aulasComRegistros:realizadas.length,
+      totalEsperado,
       evolucaoAulas:realizadas.map(a=>{const elegiveis=alunosAtuais.filter(p=>this.pessoaPertenceAula(p,a,base));const presencas=elegiveis.filter(p=>this.presencaValidaParaAula(p,a,base)).length;return {id:a.id,numero:a.numero,titulo:a.titulo,data:a.data,classe:base.classes.find(c=>c.id===a.classe_id)?.nome??"Classe",esperados:elegiveis.length,presencas,frequencia:elegiveis.length?Math.round(presencas/elegiveis.length*100):0};}).sort((a,b)=>a.data.localeCompare(b.data)||(a.numero??0)-(b.numero??0)),
     };
   }
@@ -1164,7 +1166,7 @@ export class DashboardService {
             );
 
 
-        if (resumoAnterior.aulasComRegistros > 0 && aulasRealizadas.length > 0) {
+        if (resumoAnterior.totalEsperado > 0 && totalEsperado > 0) {
         trimestreAnterior = {
           id:
             anterior.id,
@@ -1393,7 +1395,7 @@ export class DashboardService {
             a.numero - b.numero
         );
 
-    return Promise.all(
+    const resultados = await Promise.all(
       ordemCronologica.map(
         async (trimestre) => {
           const resumo =
@@ -1403,6 +1405,7 @@ export class DashboardService {
                 trimestre.id
               );
 
+          if (!resumo.totalEsperado) return null;
           return {
             id:
               trimestre.id,
@@ -1425,6 +1428,7 @@ export class DashboardService {
         }
       )
     );
+    return resultados.filter((item): item is DashboardEvolucaoTrimestre => item !== null);
   }
 
   // =====================================================
@@ -1621,7 +1625,7 @@ export class DashboardService {
             classe.nome,
 
           alunos:
-            desempenho.size,
+            base.pessoas.filter(p=>this.alunoAtualValido(p)&&p.classe_id===classe.id).length,
 
           aulasRealizadas:
             aulasClasse.length,
