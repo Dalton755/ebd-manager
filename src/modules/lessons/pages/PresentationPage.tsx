@@ -3787,6 +3787,12 @@ const pdf =
                                 erroPassagem && (
                                     <div className="rounded-xl bg-red-50 p-4 text-base text-red-700">
                                         {erroPassagem}
+                                        {BibleService.obterLinkExterno(referenciaSelecionada, traducaoBiblia) && (
+                                            <a href={BibleService.obterLinkExterno(referenciaSelecionada, traducaoBiblia)!} target="_blank" rel="noopener noreferrer" className="mt-3 block rounded-lg bg-white px-3 py-2 text-sm font-semibold text-slate-800 underline">Consultar {traducaoBiblia} na fonte externa</a>
+                                        )}
+                                        {traducaoBiblia !== "ALM1911" && (
+                                            <button type="button" onClick={() => void trocarTraducaoBiblica("ALM1911")} className="mt-3 block rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white">Ler na Almeida 1911 (alternativa livre)</button>
+                                        )}
                                     </div>
                                 )}
 
