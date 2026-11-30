@@ -10,8 +10,7 @@ import {
 import { toast } from "sonner";
 
 import { CheckinCard } from "../components/CheckinCard";
-import { AuthService } from "@/modules/auth/services/AuthService";
-import { supabase } from "@/shared/lib/supabase/client";
+import { useAuth } from "@/modules/auth/hooks/useAuth";
 import { StudentCheckinService } from "../services/StudentCheckinService";
 
 
@@ -113,6 +112,7 @@ export function StudentCheckinPage() {
 
     const navigate =
         useNavigate();
+    const { pessoa } = useAuth();
 
 
     const [
@@ -171,564 +171,61 @@ export function StudentCheckinPage() {
 
 
     useEffect(() => {
-
-        let ativo =
-            true;
-
-
+        let ativo = true;
         async function verificarDisponibilidade() {
-
-            try {
-
-                const user =
-                    await AuthService.getUser();
-
-
-                if (
-                    !ativo
-                ) {
-                    return;
-                }
-
-
-                if (!user) {
-
-                    setCheckinDisponivel(false);
-
-                    setMensagemCheckin(
-                        "Não foi possível identificar o usuário."
-                    );
-
-                    return;
-                }
-
-
-                const {
-                    data: pessoaAtual,
-                    error: pessoaError,
-                } =
-                    await supabase
-                        .schema("ebd")
-                        .from("pessoas")
-                        .select(`
-                            id,
-                            igreja_id,
-                            classe_id
-                        `)
-                        .eq(
-                            "user_id",
-                            user.id
-                        )
-                        .maybeSingle();
-
-
-                if (pessoaError) {
-                    throw pessoaError;
-                }
-
-
-                if (
-                    !ativo
-                ) {
-                    return;
-                }
-
-
-                if (!pessoaAtual?.igreja_id) {
-
-                    setCheckinDisponivel(false);
-
-                    setMensagemCheckin(
-                        "Não foi possível identificar sua igreja."
-                    );
-
-                    return;
-                }
-
-
-                if (!pessoaAtual.classe_id) {
-
-                    setCheckinDisponivel(false);
-
-                    setMensagemCheckin(
-                        "Você ainda não está vinculado a uma classe."
-                    );
-
-                    return;
-                }
-
-
-                const [
-                    situacao,
-                    classeResultado,
-                ] =
-                    await Promise.all([
-
-                        StudentCheckinService
-                            .buscarSituacaoAulaHoje(
-                                pessoaAtual.id,
-                                pessoaAtual.igreja_id,
-                                pessoaAtual.classe_id
-                            ),
-
-                        supabase
-                            .schema("ebd")
-                            .from("classes")
-                            .select("nome")
-                            .eq(
-                                "id",
-                                pessoaAtual.classe_id
-                            )
-                            .eq(
-                                "igreja_id",
-                                pessoaAtual.igreja_id
-                            )
-                            .maybeSingle(),
-
-                    ]);
-
-
-                if (
-                    !ativo
-                ) {
-                    return;
-                }
-
-
-                if (
-                    classeResultado.error
-                ) {
-                    throw classeResultado.error;
-                }
-
-
-                setClasseNome(
-                    classeResultado.data?.nome ??
-                    null
-                );
-
-
-                if (!situacao.aula) {
-
-                    setAulaHoje(null);
-                    setCheckedIn(false);
-                    setCheckinDisponivel(false);
-                    setMensagemCheckin(
-                        situacao.mensagem
-                    );
-                    setHorarioCheckin("");
-
-                    return;
-                }
-
-
-                const aula =
-                    situacao.aula as AulaHoje;
-
-
-                setAulaHoje(
-                    aula
-                );
-
-
-                if (
-                    situacao.presencaRegistrada
-                ) {
-
-                    navigate(
-                        `/minhas-aulas?aula=${aula.id}&material=1`,
-                        {
-                            replace: true,
-                        }
-                    );
-
-                    return;
-                }
-
-
-                setCheckedIn(false);
-
-
-                if (
-                    aula.hora_inicio &&
-                    aula.hora_fim
-                ) {
-
-                    const abertura =
-                        horarioParaMinutos(
-                            aula.hora_inicio
-                        ) - 30;
-
-
-                    const fechamento =
-                        horarioParaMinutos(
-                            aula.hora_fim
-                        ) + 30;
-
-
-                    setHorarioCheckin(
-                        `Disponível das ${formatarMinutosHorario(abertura)} às ${formatarMinutosHorario(fechamento)}`
-                    );
-
-                } else {
-
-                    setHorarioCheckin("");
-
-                }
-
-
-                setCheckinDisponivel(
-                    situacao.checkinDisponivel
-                );
-
-
-                setMensagemCheckin(
-                    situacao.mensagem
-                );
-
-
-            } catch (error) {
-
-                console.error(error);
-
-
-                if (
-                    !ativo
-                ) {
-                    return;
-                }
-
-
+            if (!pessoa?.id || !pessoa.igreja_id || !pessoa.classe_id || pessoa.perfil !== "ALUNO") {
                 setCheckinDisponivel(false);
-
-                setMensagemCheckin(
-                    "Não foi possível verificar o check-in."
-                );
-
+                setMensagemCheckin("Você precisa estar vinculado a uma classe como aluno.");
+                return;
+            }
+            try {
+                const situacao = await StudentCheckinService.buscarSituacaoAulaHoje(pessoa.id, pessoa.igreja_id, pessoa.classe_id);
+                if (!ativo) return;
+                setClasseNome(situacao.classeNome);
+                setAulaHoje(situacao.aula);
+                setCheckedIn(situacao.presencaRegistrada);
+                setCheckinDisponivel(situacao.checkinDisponivel);
+                setMensagemCheckin(situacao.mensagem);
+                const aula = situacao.aula;
+                if (aula?.hora_inicio && aula.hora_fim) {
+                    const abertura = Math.max(0, horarioParaMinutos(aula.hora_inicio) - 30);
+                    const fechamento = Math.min(1439, horarioParaMinutos(aula.hora_fim) + 30);
+                    setHorarioCheckin("Disponível das " + formatarMinutosHorario(abertura) + " às " + formatarMinutosHorario(fechamento));
+                } else setHorarioCheckin("");
+                if (situacao.presencaRegistrada && aula) navigate("/minhas-aulas?aula=" + aula.id + "&material=1", { replace: true });
+            } catch (error) {
+                if (!ativo) return;
+                setCheckinDisponivel(false);
+                setMensagemCheckin(error instanceof Error ? error.message : "Não foi possível verificar o check-in.");
             }
         }
-
-
         void verificarDisponibilidade();
-
-
-        const intervalo =
-            window.setInterval(
-                verificarDisponibilidade,
-                30000
-            );
-
-
-        return () => {
-
-            ativo = false;
-
-            window.clearInterval(
-                intervalo
-            );
-
-        };
-
-    }, [
-        navigate,
-    ]);
-
+        const intervalo = window.setInterval(verificarDisponibilidade, 30000);
+        return () => { ativo = false; window.clearInterval(intervalo); };
+    }, [navigate, pessoa?.id, pessoa?.igreja_id, pessoa?.classe_id, pessoa?.perfil]);
 
     async function handleCheckin() {
-
-        if (!navigator.geolocation) {
-
-            toast.error(
-                "Seu dispositivo não suporta localização."
-            );
-
-            return;
-        }
-
-
+        const pid = pessoa?.id, church = pessoa?.igreja_id, classe = pessoa?.classe_id, aulaId = aulaHoje?.id;
+        if (loading || !checkinDisponivel || !pid || !church || !classe || !aulaId || pessoa?.perfil !== "ALUNO") return;
+        if (!navigator.geolocation) { toast.error("Seu dispositivo não suporta localização."); return; }
         try {
-
             setLoading(true);
-
-
-            const user =
-                await AuthService.getUser();
-
-
-            if (!user) {
-
-                toast.error(
-                    "Não foi possível identificar o usuário."
-                );
-
-                setLoading(false);
-
-                return;
-            }
-
-
-            const {
-                data: pessoa,
-                error,
-            } =
-                await supabase
-                    .schema("ebd")
-                    .from("pessoas")
-                    .select(`
-                        id,
-                        nome,
-                        perfil,
-                        status,
-                        ativo,
-                        igreja_id,
-                        classe_id
-                    `)
-                    .eq(
-                        "user_id",
-                        user.id
-                    )
-                    .maybeSingle();
-
-
-            if (error) {
-                throw error;
-            }
-
-
-            if (!pessoa?.id) {
-
-                toast.error(
-                    "Seu cadastro de aluno não foi encontrado."
-                );
-
-                setLoading(false);
-
-                return;
-            }
-
-
-            if (
-                pessoa.perfil !==
-                "ALUNO"
-            ) {
-
-                toast.error(
-                    "Esta área é exclusiva para alunos."
-                );
-
-                setLoading(false);
-
-                return;
-            }
-
-
-            if (
-                !pessoa.ativo ||
-                pessoa.status !== "ATIVO"
-            ) {
-
-                toast.error(
-                    "Seu cadastro não está ativo."
-                );
-
-                setLoading(false);
-
-                return;
-            }
-
-
-            if (!pessoa.igreja_id) {
-
-                toast.error(
-                    "Não foi possível identificar sua igreja."
-                );
-
-                setLoading(false);
-
-                return;
-            }
-
-
-            if (!pessoa.classe_id) {
-
-                toast.error(
-                    "Você ainda não está vinculado a uma classe."
-                );
-
-                setLoading(false);
-
-                return;
-            }
-
-
-            navigator.geolocation.getCurrentPosition(
-
-                async (position) => {
-
-                    try {
-
-                        const {
-                            latitude,
-                            longitude,
-                            accuracy,
-                        } =
-                            position.coords;
-
-
-                        await StudentCheckinService
-                            .realizarCheckin(
-                                pessoa.id,
-                                pessoa.igreja_id,
-                                pessoa.classe_id,
-                                latitude,
-                                longitude,
-                                accuracy
-                            );
-
-
-                        setCheckedIn(true);
-
-
-                        toast.success(
-                            "Presença registrada com sucesso!"
-                        );
-
-
-                        const aulaId =
-                            aulaHoje?.id;
-
-
-                        window.setTimeout(
-                            () => {
-
-                                if (aulaId) {
-
-                                    navigate(
-                                        `/minhas-aulas?aula=${aulaId}&material=1`,
-                                        {
-                                            replace: true,
-                                        }
-                                    );
-
-                                } else {
-
-                                    navigate(
-                                        "/minhas-aulas",
-                                        {
-                                            replace: true,
-                                        }
-                                    );
-
-                                }
-
-                            },
-                            1100
-                        );
-
-
-                    } catch (error) {
-
-                        console.error(error);
-
-
-                        const mensagem =
-                            error instanceof Error
-                                ? error.message
-                                : "Não foi possível realizar o check-in.";
-
-
-                        toast.error(
-                            mensagem
-                        );
-
-
-                    } finally {
-
-                        setLoading(false);
-
-                    }
-
-                },
-
-                (error) => {
-
-                    console.error(
-                        "Erro ao obter localização:",
-                        error
-                    );
-
-
-                    switch (error.code) {
-
-                        case error.PERMISSION_DENIED:
-
-                            toast.error(
-                                "Permissão de localização negada."
-                            );
-
-                            break;
-
-
-                        case error.POSITION_UNAVAILABLE:
-
-                            toast.error(
-                                "Não foi possível obter sua localização."
-                            );
-
-                            break;
-
-
-                        case error.TIMEOUT:
-
-                            toast.error(
-                                "Tempo limite para obter sua localização."
-                            );
-
-                            break;
-
-
-                        default:
-
-                            toast.error(
-                                "Erro ao obter sua localização."
-                            );
-
-                    }
-
-
-                    setLoading(false);
-
-                },
-
-                {
-                    enableHighAccuracy: true,
-                    timeout: 15000,
-                    maximumAge: 0,
-                }
-
+            const position = await new Promise<GeolocationPosition>((resolve, reject) =>
+                navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 })
             );
-
-
+            const { latitude, longitude, accuracy } = position.coords;
+            const registro = await StudentCheckinService.realizarCheckin(pid, church, classe, latitude, longitude, accuracy, aulaId);
+            setCheckedIn(true);
+            setCheckinDisponivel(false);
+            toast.success(registro.localizacao_status === "FORA" ? "Check-in enviado fora do raio. Aguarde a validação." : registro.status_validacao === "VALIDADO" ? "Presença registrada!" : "Check-in enviado para validação.");
+            navigate("/minhas-aulas?aula=" + aulaId + "&material=1", { replace: true });
         } catch (error) {
-
-            console.error(error);
-
-
-            const mensagem =
-                error instanceof Error
-                    ? error.message
-                    : "Não foi possível iniciar o check-in.";
-
-
-            toast.error(
-                mensagem
-            );
-
+            const code = (error as { code?: number })?.code;
+            toast.error(code === 1 ? "Permissão de localização negada." : code === 2 ? "Localização indisponível." : code === 3 ? "Tempo limite para obter sua localização." : error instanceof Error ? error.message : "Não foi possível realizar o check-in.");
+        } finally {
             setLoading(false);
-
         }
     }
-
 
     const professor =
         primeiroRelacionamento(
@@ -755,7 +252,7 @@ export function StudentCheckinPage() {
 
 
                     <p className="mt-1 text-sm text-slate-500">
-                        Sua aula está pronta. Registre sua presença para continuar.
+                        Sua localização será usada para verificar a distância da igreja e ficará disponível à equipe autorizada para validar sua presença.
                     </p>
 
                 </div>
