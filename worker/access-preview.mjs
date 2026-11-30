@@ -1,3 +1,4 @@
+import {notify} from "./notifications-preview.mjs";
 import { getSession } from "./auth-preview.mjs";
 const reply=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const err=(error,status)=>reply({error},status);
@@ -33,6 +34,7 @@ export async function access(req,env){
    const id=crypto.randomUUID();
    const inserted=await env.DB.prepare("INSERT INTO autorizacoes_acesso (id,usuario_id,igreja_id,status,solicitado_em) SELECT ?,?,id,'PENDENTE',? FROM igrejas WHERE id=? AND ativa=1 AND COALESCE(modo_demo,0)=0 AND NOT EXISTS (SELECT 1 FROM pessoas WHERE user_id=? OR email=? COLLATE NOCASE) ON CONFLICT DO NOTHING RETURNING id").bind(id,user.id,new Date().toISOString(),church,user.id,user.email).first();
    if(!inserted)return err("Igreja indisponível ou solicitação já existente.",409);
+   await notify(env,church,"role","ADMIN","SOLICITACAO_ACESSO","Nova solicitação de acesso","Uma pessoa solicitou acesso à sua EBD.",null,"/administracao/aprovacoes");
    return reply({solicitacao:await env.DB.prepare(latest).bind(user.id).first()},201);
   }
   if(!path.startsWith("/api/access/admin"))return err("Operação indisponível.",404);
@@ -61,6 +63,7 @@ export async function access(req,env){
   ];
   const results=await env.DB.batch(statements);
   if(results[1].meta.changes!==1)return err("Solicitação já analisada ou cadastro conflitante.",409);
+  await notify(env,church,"person",personId,"ACESSO_APROVADO","Acesso autorizado","Sua solicitação foi aprovada. Bem-vindo à EBD!",null,"/inicio");
   return reply({success:true});
  }catch(e){console.error("access_preview",e?.message);return err("Não foi possível concluir a operação. Confira a configuração do D1.",503);}
 }
