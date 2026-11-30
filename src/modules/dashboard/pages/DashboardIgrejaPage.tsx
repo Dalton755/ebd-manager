@@ -1007,7 +1007,7 @@ export function DashboardIgrejaPage({
                                     />
 
                                     <p className="mt-4 text-sm font-medium text-slate-500">
-                                        Faltas
+                                        Sem presença validada
                                     </p>
 
                                     <p className="mt-1 text-2xl font-bold text-rose-600">
@@ -1660,7 +1660,7 @@ export function DashboardIgrejaPage({
 
                                                                 <span className="rounded-full bg-rose-100 px-3 py-1 text-xs font-bold text-rose-700">
 
-                                                                    Ausente
+                                                                    Sem presença validada
 
                                                                 </span>
 
@@ -3628,7 +3628,7 @@ export function DashboardIgrejaPage({
                                     <div className="rounded-xl bg-rose-50 p-3">
 
                                         <p className="text-[10px] font-bold uppercase text-rose-600">
-                                            Ausentes
+                                            Sem presença validada
                                         </p>
 
                                         <p className="mt-1 font-bold text-rose-700">
@@ -4164,7 +4164,7 @@ export function DashboardIgrejaPage({
                     <div>
 
                         <p className="text-sm font-semibold text-slate-700">
-                            EBD Manager • EBD Manager
+                            EBD Manager
                         </p>
 
                         <p className="text-xs text-slate-400">
