@@ -1,3 +1,4 @@
+import { notifications } from "./notifications-preview.mjs";
 import { dashboard } from "./dashboard-preview.mjs";
 import { studentPortal } from "./student-portal-preview.mjs";
 import { attendance } from "./attendance-preview.mjs";
@@ -18,19 +19,20 @@ export default {
     const { pathname } = new URL(request.url);
     if (pathname === "/api/health") {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
-      if (!env.DB) return json({ environment: "preview", revision: "dashboard-d1-v13", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: false, d1_connected: false, migration_complete: false }, 503);
+      if (!env.DB) return json({ environment: "preview", revision: "notifications-d1-v14", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: false, d1_connected: false, migration_complete: false }, 503);
       try {
         const result = await env.DB.prepare("SELECT 1 AS ok").first();
         const connected = result?.ok === 1;
-        return json({ environment: "preview", revision: "dashboard-d1-v13", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: connected, migration_complete: false }, connected ? 200 : 503);
+        return json({ environment: "preview", revision: "notifications-d1-v14", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: connected, migration_complete: false }, connected ? 200 : 503);
       } catch {
-        return json({ environment: "preview", revision: "dashboard-d1-v13", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: false, migration_complete: false }, 503);
+        return json({ environment: "preview", revision: "notifications-d1-v14", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: false, migration_complete: false }, 503);
       }
     }
     if (pathname.startsWith("/api/auth/")) return auth(request, env);
     if (pathname === "/api/class-access/join") return json({error:"Solicite autorização à sua igreja."},410);
     if (pathname.startsWith("/api/access/")) return access(request, env);
     if (pathname === "/api/bible/passage" || pathname === "/api/bible/status" || pathname === "/api/bible/metrics") return bible(request, env, ctx);
+    if (pathname === "/api/notifications" || pathname.startsWith("/api/notifications/")) return notifications(request, env);
     if (pathname === "/api/dashboard/overview") return dashboard(request, env);
     if (pathname === "/api/student/overview") return studentPortal(request, env);
     if (pathname.startsWith("/api/attendance/")) return attendance(request, env);
