@@ -18,6 +18,7 @@ import {
     Building2,
     HeartHandshake,
     Activity,
+    Bell,
 } from "lucide-react";
 
 import { useAuth } from "@/modules/auth/hooks/useAuth";
@@ -242,6 +243,7 @@ export function Sidebar({
                             onNavigate={onNavigate}
                         />}
 
+                        {pessoa?.perfil === "ADMIN" && <MenuItem to="/administracao/notificacoes" icon={Bell} label="Central de Notificações" permission="APROVAR_USUARIOS" onNavigate={onNavigate} />}
                         {pessoa?.perfil === "ADMIN" && <MenuItem
                             to="/administracao/consumo-biblico"
                             icon={Activity}
