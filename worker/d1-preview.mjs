@@ -1,3 +1,4 @@
+import {campaignApi,dispatchCampaigns} from "./campaigns-preview.mjs";
 import {dispatchReminders} from "./reminders-preview.mjs";
 import {pushApi,dispatchPush} from "./push-preview.mjs";
 import { notifications } from "./notifications-preview.mjs";
@@ -31,18 +32,18 @@ async function pushSetup(request,env){
 }
 
 export default {
-  async scheduled(_event,env,ctx){ctx.waitUntil((async()=>{try{await dispatchReminders(env);}catch(e){console.error("reminders",e?.message);}await dispatchPush(env);})());},
+  async scheduled(_event,env,ctx){ctx.waitUntil((async()=>{try{await dispatchReminders(env);}catch(e){console.error("reminders",e?.message);}try{await dispatchCampaigns(env);}catch(e){console.error("campaigns",e?.name);}await dispatchPush(env);})());},
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (pathname === "/api/health") {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
-      if (!env.DB) return json({ environment: "preview", revision: "reminders-v19", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: false, d1_connected: false, migration_complete: false }, 503);
+      if (!env.DB) return json({ environment: "preview", revision: "campaign-api-v20", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: false, d1_connected: false, migration_complete: false }, 503);
       try {
         const result = await env.DB.prepare("SELECT 1 AS ok").first();
         const connected = result?.ok === 1;
-        return json({ environment: "preview", revision: "reminders-v19", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: connected, migration_complete: false }, connected ? 200 : 503);
+        return json({ environment: "preview", revision: "campaign-api-v20", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: connected, migration_complete: false }, connected ? 200 : 503);
       } catch {
-        return json({ environment: "preview", revision: "reminders-v19", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: false, migration_complete: false }, 503);
+        return json({ environment: "preview", revision: "campaign-api-v20", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: false, migration_complete: false }, 503);
       }
     }
     if (pathname === "/api/push/setup") return pushSetup(request,env);
@@ -51,6 +52,7 @@ export default {
     if (pathname === "/api/class-access/join") return json({error:"Solicite autorização à sua igreja."},410);
     if (pathname.startsWith("/api/access/")) return access(request, env);
     if (pathname === "/api/bible/passage" || pathname === "/api/bible/status" || pathname === "/api/bible/metrics") return bible(request, env, ctx);
+    if (pathname === "/api/notification-campaigns") return campaignApi(request,env);
     if (pathname === "/api/notifications" || pathname.startsWith("/api/notifications/")) return notifications(request, env);
     if (pathname === "/api/dashboard/overview") return dashboard(request, env);
     if (pathname === "/api/student/overview") return studentPortal(request, env);
