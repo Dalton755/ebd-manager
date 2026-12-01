@@ -8,16 +8,24 @@ self.addEventListener("push",event=>{
   body:typeof p.body==="string"?p.body:"Você recebeu uma nova notificação. Abra o aplicativo para consultar.",
   icon:"/logo-ebd-manager.png",
   tag:"ebd-inbox",
-  data:{url}
+  data:{url:new URL(url,self.location.origin).href}
  }));
 });
 self.addEventListener("notificationclick",event=>{
  event.notification.close();
  event.waitUntil((async()=>{
-  const url=new URL(["/inicio?notificacoes=1","/administracao/aprovacoes","/aluno/checkin","/minhas-aulas","/aulas"].includes(event.notification.data?.url)?event.notification.data.url:"/inicio?notificacoes=1",self.location.origin).href;
+  const allowed=["/inicio?notificacoes=1","/administracao/aprovacoes","/aluno/checkin","/minhas-aulas","/aulas"];
+  let destination=new URL("/inicio?notificacoes=1",self.location.origin);
+  try{const candidate=new URL(event.notification.data?.url||destination.href,self.location.origin);if(candidate.origin===self.location.origin&&allowed.includes(candidate.pathname+candidate.search))destination=candidate;}catch{}
+  const url=destination.href;
+  // Try opening immediately, while the notification click grants activation.
+  try{const opened=await self.clients.openWindow(url);if(opened){try{await opened.focus();}catch{}return;}}catch{}
   const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});
-  const target=windows.find(c=>new URL(c.url).origin===self.location.origin);
-  if(target){try{const navigated=await target.navigate(url);if(navigated){await navigated.focus();return;}}catch{}try{await target.focus();return;}catch{}}await self.clients.openWindow(url);
+  for(const target of windows){
+   if(new URL(target.url).origin!==self.location.origin)continue;
+   try{const navigated=await target.navigate(url);if(navigated){await navigated.focus();return;}}catch{}
+   if(target.url===url){try{await target.focus();return;}catch{}}
+  }
  })());
 });
 self.addEventListener("fetch",event=>{
