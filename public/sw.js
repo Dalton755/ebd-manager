@@ -17,7 +17,7 @@ self.addEventListener("notificationclick",event=>{
   const url=new URL(["/inicio?notificacoes=1","/administracao/aprovacoes","/aluno/checkin","/minhas-aulas","/aulas"].includes(event.notification.data?.url)?event.notification.data.url:"/inicio?notificacoes=1",self.location.origin).href;
   const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});
   const target=windows.find(c=>new URL(c.url).origin===self.location.origin);
-  if(target){await target.navigate(url);await target.focus();}else await self.clients.openWindow(url);
+  if(target){try{const navigated=await target.navigate(url);if(navigated){await navigated.focus();return;}}catch{}try{await target.focus();return;}catch{}}await self.clients.openWindow(url);
  })());
 });
 self.addEventListener("fetch",event=>{
