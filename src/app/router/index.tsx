@@ -1,3 +1,4 @@
+import { NotificationCenterPage } from "@/modules/administration/pages/NotificationCenterPage";
 import { PushSetupPage } from "@/modules/administration/pages/PushSetupPage";
 import { BibleMetricsPage } from "@/modules/administration/pages/BibleMetricsPage";
 import { ApoiarProjetoPage } from "@/modules/apoio/pages/ApoiarProjetoPage";
@@ -625,6 +626,10 @@ export const router = createBrowserRouter([
                 ),
             },
 
+            {
+                path: "administracao/notificacoes",
+                element: <NotificationCenterPage />,
+            },
             {
                 path: "administracao/configurar-push",
                 element: <PushSetupPage />,
