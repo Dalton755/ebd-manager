@@ -20,9 +20,9 @@ export async function dispatchReminders(env,now=new Date()){
   const extra=tipo==="CHAMADA_PENDENTE"?" AND NOT EXISTS(SELECT 1 FROM presencas r WHERE r.aula_id=a.id AND r.igreja_id=t.igreja_id AND r.tipo_registro='CHAMADA')":tipo==="CHECKIN_ABERTO"?" AND EXISTS(SELECT 1 FROM configuracoes_checkin cc WHERE cc.igreja_id=t.igreja_id AND cc.ativo=1)":"";
   // The check-in API opens at the same time as the 30-minute reminder.
   // Avoid sending two separate alerts: use check-in alert when configured.
-  const skip=tipo==="INICIO_AULA"?" AND NOT EXISTS(SELECT 1 FROM configuracoes_checkin cfg WHERE cfg.igreja_id=t.igreja_id AND cfg.ativo=1)":"";
+  const skip=tipo==="INICIO_AULA"?" AND NOT EXISTS(SELECT 1 FROM configuracoes_checkin cc WHERE cc.igreja_id=t.igreja_id AND cc.ativo=1 AND COALESCE((SELECT ativo FROM notificacoes_configuracoes WHERE igreja_id=t.igreja_id AND tipo='CHECKIN_ABERTO'),1)=1 AND COALESCE(cfg.antecedencia_minutos,30)=30)":"";
   const query="SELECT t.igreja_id,a.id AS aula_id,p.id AS pessoa_id,"+event+" AS evento_em,cfg.titulo AS titulo,cfg.mensagem AS mensagem FROM aulas a JOIN trimestres t ON t.id=a.trimestre_id JOIN igrejas i ON i.id=t.igreja_id JOIN classes c ON c.id=a.classe_id AND c.igreja_id=t.igreja_id JOIN pessoas p ON p.igreja_id=t.igreja_id LEFT JOIN notificacoes_configuracoes cfg ON cfg.igreja_id=t.igreja_id AND cfg.tipo='"+tipo+"' WHERE COALESCE(cfg.ativo,1)=1 AND a.data BETWEEN ? AND ? AND a.cancelada=0 AND t.ativo=1 AND i.ativa=1 AND c.ativa=1 AND p.ativo=1 AND p.status='ATIVO' AND p.perfil=? AND "+scope+extra+skip+" AND "+event+"<=? AND "+event+">=? AND NOT EXISTS(SELECT 1 FROM notificacoes_automaticas n WHERE n.igreja_id=t.igreja_id AND n.aula_id=a.id AND n.pessoa_id=p.id AND n.tipo=? ) ORDER BY a.id,p.id LIMIT 100";
-  const {results}=await env.DB.prepare(query).bind(day(-1),day(8),role,iso,new Date(now.getTime()-15*60000).toISOString(),tipo).all();
+  const {results}=await env.DB.prepare(query).bind(day(-8),day(8),role,iso,new Date(now.getTime()-15*60000).toISOString(),tipo).all();
   const statements=[];
   for(const r of results){
    const id=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([r.igreja_id,r.aula_id,r.pessoa_id,tipo]))))).slice(0,16).map(x=>x.toString(16).padStart(2,"0")).join("");
