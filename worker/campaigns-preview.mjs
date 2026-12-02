@@ -18,11 +18,13 @@ export async function campaignApi(req,env){
  if(!admin)return json({error:"Acesso administrativo necessário."},403);
  const church=admin.igreja_id,u=new URL(req.url);
  if(req.method==="GET"){
- const {results}=await env.DB.prepare("SELECT c.*,(SELECT count(*) FROM notificacoes_campanha_destinatarios d JOIN notificacoes n ON n.id=d.notificacao_id WHERE d.campanha_id=c.id AND n.igreja_id=c.igreja_id) AS processadas,(SELECT count(*) FROM notificacoes_campanha_destinatarios d JOIN notificacoes n ON n.id=d.notificacao_id WHERE d.campanha_id=c.id AND n.igreja_id=c.igreja_id AND n.lida=1) AS lidas FROM notificacoes_campanhas c WHERE c.igreja_id=? ORDER BY c.criado_em DESC LIMIT 100").bind(church).all();
- return json({items:results});
+ const {results}=await env.DB.prepare("SELECT c.*,(SELECT count(*) FROM notificacoes_campanha_destinatarios d JOIN notificacoes n ON n.id=d.notificacao_id WHERE d.campanha_id=c.id AND n.igreja_id=c.igreja_id) AS processadas,(SELECT count(*) FROM notificacoes_campanha_destinatarios d JOIN notificacoes n ON n.id=d.notificacao_id WHERE d.campanha_id=c.id AND n.igreja_id=c.igreja_id AND n.lida=1) AS lidas,(SELECT count(*) FROM notificacoes_push_envios e WHERE e.igreja_id=c.igreja_id AND e.campanha_id=c.id AND e.status='ACEITO') AS aceitos,(SELECT count(*) FROM notificacoes_push_envios e WHERE e.igreja_id=c.igreja_id AND e.campanha_id=c.id AND e.status='FALHA') AS falhas,(SELECT count(*) FROM notificacoes_push_envios e WHERE e.igreja_id=c.igreja_id AND e.campanha_id=c.id AND e.status='IGNORADO_PREFERENCIA') AS ignorados FROM notificacoes_campanhas c WHERE c.igreja_id=? ORDER BY c.criado_em DESC LIMIT 100").bind(church).all();
+ const devices=await env.DB.prepare("SELECT count(*) AS total FROM push_dispositivos d JOIN pessoas p ON p.id=d.pessoa_id AND p.igreja_id=d.igreja_id WHERE d.igreja_id=? AND p.ativo=1 AND p.status='ATIVO'").bind(church).first();
+ return json({items:results,devices:devices.total});
  }
  if(req.method!=="POST"||req.headers.get("Origin")!==u.origin)return json({error:"Operação inválida."},403);
  const b=await req.json().catch(()=>null);
+ if(b?.action==="cancel"){if(typeof b.id!=="string")return json({error:"Campanha inválida."},400);const row=await env.DB.prepare("UPDATE notificacoes_campanhas SET status='CANCELADA' WHERE id=? AND igreja_id=? AND status='AGENDADA' RETURNING id").bind(b.id,church).first();return row?json({ok:true}):json({error:"Campanha não está mais agendada."},409);}
  const title=typeof b?.titulo==="string"?b.titulo.trim():"",body=typeof b?.mensagem==="string"?b.mensagem.trim():"";
  if(!title||title.length>100||!body||body.length>1000)return json({error:"Informe título (até 100) e mensagem (até 1000 caracteres)."},400);
  if(!/^[0-9a-f-]{36}$/i.test(b?.id||""))return json({error:"Identificador de envio inválido."},400);
