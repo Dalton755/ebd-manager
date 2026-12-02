@@ -5,6 +5,14 @@ import {useAuth} from "@/modules/auth/hooks/useAuth";
 import {PushNotificationService} from "@/modules/notifications/services/PushNotificationService";
 import {NotificationService} from "@/modules/notifications/services/NotificationService";
 import type {Inbox,Notificacao} from "@/modules/notifications/repositories/NotificationRepository";
+const preferenceLabels:Record<string,string>={AULAS:"Novas aulas",LEMBRETES:"Lembretes de aulas",HORARIOS:"Alterações e cancelamentos",CHECKIN:"Avisos de check-in",COMUNICADOS:"Comunicados da administração",PROFESSORES:"Lembretes para professores"};
+function Preferences(){
+ const [items,setItems]=useState<{tipo:string;ativo:number}[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
+ async function load(){const r=await fetch("/api/push/preferences",{cache:"no-store"});if(!r.ok)throw Error("Não foi possível carregar preferências.");setItems((await r.json()).items);}
+ useEffect(()=>{void load().catch(e=>setMessage(e.message));},[]);
+ async function save(tipo:string,ativo:number){setBusy(true);setMessage("");try{const r=await fetch("/api/push/preferences",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tipo,ativo})});if(!r.ok)throw Error("Não foi possível salvar.");setItems(old=>old.map(x=>x.tipo===tipo?{tipo,ativo}:x));setMessage("Preferência salva.");}catch(e){setMessage(e instanceof Error?e.message:"Erro ao salvar.");}finally{setBusy(false);}}
+ return <details className="mt-3 rounded-lg border border-slate-200 p-2"><summary className="cursor-pointer font-semibold text-blue-700">Preferências de notificações</summary><p className="my-2 text-slate-500">Controle os avisos Push em todos os seus dispositivos. As mensagens continuam na caixa de notificações.</p><div className="max-h-[25dvh] overflow-y-auto">{items.map(x=><label key={x.tipo} className="flex items-center justify-between gap-2 border-b py-3"><span>{preferenceLabels[x.tipo]}</span><input type="checkbox" checked={!!x.ativo} disabled={busy} onChange={e=>void save(x.tipo,e.target.checked?1:0)}/></label>)}</div>{message&&<p role="status" className="mt-2">{message}</p>}</details>;
+}
 export function NotificationBell(){
  const {pessoa}=useAuth();
  const navigate=useNavigate(),location=useLocation();
@@ -44,6 +52,7 @@ export function NotificationBell(){
       <button type="button" disabled={pushBusy} onClick={()=>void pushAction(pushOn?"disable":"enable")} className="rounded-lg border border-blue-200 px-3 py-2 font-semibold text-blue-700 disabled:opacity-50">{pushOn?"Desativar avisos":"Ativar avisos"}</button>
       {pushOn&&<button type="button" disabled={pushBusy} onClick={()=>void pushAction("test")} className="rounded-lg bg-blue-600 px-3 py-2 font-semibold text-white disabled:opacity-50">Enviar teste</button>}
      </div>
+     <Preferences key={pessoa?.id}/>
      {pushMessage&&<p role="status" className="mt-2 text-slate-700">{pushMessage}</p>}
     </div>
     <div className="max-h-[40dvh] overflow-y-auto overscroll-contain">
