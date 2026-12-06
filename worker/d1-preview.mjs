@@ -1,3 +1,4 @@
+import {contributionsApi,reconcileContributions} from "./contributions-preview.mjs";
 import {campaignApi,dispatchCampaigns} from "./campaigns-preview.mjs";
 import {dispatchReminders,reminderSettings} from "./reminders-preview.mjs";
 import {pushApi,dispatchPush} from "./push-preview.mjs";
@@ -32,20 +33,21 @@ async function pushSetup(request,env){
 }
 
 export default {
-  async scheduled(_event,env,ctx){ctx.waitUntil((async()=>{try{await dispatchReminders(env);}catch(e){console.error("reminders",e?.message);}try{await dispatchCampaigns(env);}catch(e){console.error("campaigns",e?.name);}await dispatchPush(env);})());},
+  async scheduled(_event,env,ctx){ctx.waitUntil(reconcileContributions(env).catch(e=>console.error("contributions",e?.name)));ctx.waitUntil((async()=>{try{await dispatchReminders(env);}catch(e){console.error("reminders",e?.message);}try{await dispatchCampaigns(env);}catch(e){console.error("campaigns",e?.name);}await dispatchPush(env);})());},
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (pathname === "/api/health") {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
-      if (!env.DB) return json({ environment: "preview", revision: "push-monitoring-v25", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: false, d1_connected: false, migration_complete: false }, 503);
+      if (!env.DB) return json({ environment: "preview", revision: "contributions-sandbox-v26", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: false, d1_connected: false, migration_complete: false }, 503);
       try {
         const result = await env.DB.prepare("SELECT 1 AS ok").first();
         const connected = result?.ok === 1;
-        return json({ environment: "preview", revision: "push-monitoring-v25", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: connected, migration_complete: false }, connected ? 200 : 503);
+        return json({ environment: "preview", revision: "contributions-sandbox-v26", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: connected, migration_complete: false }, connected ? 200 : 503);
       } catch {
-        return json({ environment: "preview", revision: "push-monitoring-v25", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: false, migration_complete: false }, 503);
+        return json({ environment: "preview", revision: "contributions-sandbox-v26", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: false, migration_complete: false }, 503);
       }
     }
+    if (pathname === "/api/contributions" || pathname.startsWith("/api/contributions/")) return contributionsApi(request,env);
     if (pathname === "/api/push/setup") return pushSetup(request,env);
     if (pathname.startsWith("/api/push/")) return pushApi(request,env);
     if (pathname.startsWith("/api/auth/")) return auth(request, env);

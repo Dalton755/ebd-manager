@@ -1,3 +1,4 @@
+import { FinanceNavLink } from "@/modules/apoio/components/FinanceNavLink";
 import { NavLink } from "react-router-dom";
 
 
@@ -373,13 +374,14 @@ export function Sidebar({
                     </>
                 )}
 
+            <FinanceNavLink onNavigate={onNavigate} />
             </nav>
             <div className="shrink-0 border-t border-slate-200 p-2">
                 {pessoa && pessoa.perfil !== "PENDENTE" && (
                     <NavLink to="/apoiar" onClick={onNavigate}
                         className={({isActive}) => "flex min-h-11 items-center gap-3 rounded-xl border border-amber-200 px-3 py-2.5 text-sm font-bold text-amber-900 " + (isActive ? "bg-amber-100" : "bg-amber-50 hover:bg-amber-100")}>
                         <HeartHandshake size={20} className="shrink-0 text-amber-700" />
-                        <span>Apoiar o projeto<span className="block text-[11px] font-normal text-amber-800">Contribuição voluntária</span></span>
+                        <span>Apoie este projeto<span className="block text-[11px] font-normal text-amber-800">Contribuição voluntária</span></span>
                     </NavLink>
                 )}
             </div>

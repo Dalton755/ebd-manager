@@ -1,3 +1,4 @@
+import { PlatformFinancePage } from "@/modules/apoio/pages/PlatformFinancePage";
 import { NotificationCenterPage } from "@/modules/administration/pages/NotificationCenterPage";
 import { PushSetupPage } from "@/modules/administration/pages/PushSetupPage";
 import { BibleMetricsPage } from "@/modules/administration/pages/BibleMetricsPage";
@@ -446,6 +447,10 @@ export const router = createBrowserRouter([
                 element: <RecursosPage />,
             },
 
+            {
+                path: "administracao/contribuicoes",
+                element: <PlatformFinancePage />,
+            },
             {
                 path: "apoiar",
                 element: <ApoiarProjetoPage />,
