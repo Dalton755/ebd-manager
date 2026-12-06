@@ -17,11 +17,11 @@ export function PlatformFinancePage(){
   const keys:(keyof Transaction)[]=['contribution_id','pessoa_id','frequency','billing_type','subscription_status','provider_payment_id','amount_cents','status','provider_status','paid_at','due_date','net_cents','refunded_cents'];
   const cell=(v:unknown)=>'"'+String(v??'').replace(/^[=+@\-\t\r]/,"' $&").replace(/"/g,'""')+'"';
   const csv='\uFEFF'+keys.join(';')+'\r\n'+rows.map(row=>keys.map(k=>cell(row[k])).join(';')).join('\r\n');
-  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='ebd-contribuicoes-sandbox.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='ebd-contribuicoes.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  }
  const maximum=Math.max(1,...(report?.evolution.map(p=>p.amount_cents)||[]));
  return <main className="mx-auto max-w-6xl space-y-5 pb-8"><div><Link to="/apoiar" className="text-sm font-medium text-blue-700">← Apoie este projeto</Link><h1 className="mt-2 text-2xl font-extrabold">Financeiro da plataforma</h1><p className="mt-2 text-sm text-slate-600">Contribuições voluntárias para manutenção do EBD Manager. Separadas das finanças das igrejas.</p></div>
-  <p className="rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-900">Asaas Sandbox · registros de teste, sem receita real.</p>
+  <p className="rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-900">Asaas Produção · registros de contribuições reais.</p>
   {error&&<p role="alert" className="rounded-xl bg-red-50 p-4 text-red-800">{error}</p>}
   {message&&<p role="status" className="rounded-xl bg-emerald-50 p-3 text-emerald-900">{message}</p>}
   {busy&&<p role="status">Carregando…</p>}
@@ -30,7 +30,7 @@ export function PlatformFinancePage(){
    <label className="text-sm">Modalidade<select className={control+' mt-1'} value={frequency} onChange={e=>setFrequency(e.target.value)}><option value="">Todas</option><option value="ONCE">Única</option><option value="MONTHLY">Mensal</option></select></label>
    <label className="text-sm">Status<select className={control+' mt-1'} value={status} onChange={e=>setStatus(e.target.value)}><option value="">Todos</option>{['PENDING','CONFIRMED','OVERDUE','CANCELED','REFUNDED','FAILED'].map(s=><option value={s} key={s}>{statusLabel(s)}</option>)}</select></label>
    <button className={button+' self-end'} disabled={busy}>Aplicar filtros</button>
-  </form><div className="flex flex-wrap gap-3"><button disabled={busy} className={button} onClick={()=>void run(exportCsv)}>Exportar CSV</button><button disabled={busy} className="min-h-11 rounded-xl border bg-white px-4 text-sm" onClick={()=>void run(async()=>{await financeApi('/admin/setup-webhook',{method:'POST'});setMessage('Confirmação automática configurada no Asaas Sandbox.');})}>Configurar confirmação automática</button><button disabled={busy} className="min-h-11 rounded-xl border bg-white px-4 text-sm" onClick={()=>void run(async()=>{await financeApi('/admin/reconcile',{method:'POST'});setReport(await financeApi<Report>('/admin?'+applied));})}>Reconciliar próximo lote</button></div></>}
+  </form><div className="flex flex-wrap gap-3"><button disabled={busy} className={button} onClick={()=>void run(exportCsv)}>Exportar CSV</button><button disabled={busy} className="min-h-11 rounded-xl border bg-white px-4 text-sm" onClick={()=>void run(async()=>{await financeApi('/admin/setup-webhook',{method:'POST'});setMessage('Confirmação automática configurada no Asaas.');})}>Configurar confirmação automática</button><button disabled={busy} className="min-h-11 rounded-xl border bg-white px-4 text-sm" onClick={()=>void run(async()=>{await financeApi('/admin/reconcile',{method:'POST'});setReport(await financeApi<Report>('/admin?'+applied));})}>Reconciliar próximo lote</button></div></>}
   {allowed&&report&&<>
    <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">{indicators.map(([key,label,currency])=><section key={key} className={card}><h2 className="text-xs font-semibold text-slate-600">{label}</h2><p className="mt-2 break-words text-xl font-extrabold text-slate-900">{currency?money(report.totals[key]||0):report.totals[key]||0}</p></section>)}</div>
    <p className="text-xs leading-5 text-slate-600">{report.subscription_scope} {report.date_scope} Valores monetários do CSV em centavos. Recorrência estimada não é receita recebida.</p>
