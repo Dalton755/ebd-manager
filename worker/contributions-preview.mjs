@@ -1,7 +1,7 @@
 import {ensureContributionSchema} from "./contribution-migrations.mjs";
 import {getSession} from './auth-preview.mjs';
 import {asaas, FinanceError, validateContribution, paymentSnapshot, safeProviderUrl, withLock, setupWebhook} from './asaas-preview.mjs';
-const ORIGIN='https://ebd-manager-d1-preview.rochadalton00.workers.dev';
+const ORIGIN='https://ebd.nethanel.com.br';
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const idPath=id=>encodeURIComponent(id);
 const ref=id=>'ebd-preview:'+id;
@@ -85,7 +85,7 @@ async function create(env,person,body,key){
  const customerId=await customer(env,person,body);c.provider_customer_id=customerId;
  await env.DB.prepare("UPDATE platform_contributions SET provider_customer_id=?,creation_state='ATTEMPTED' WHERE id=?").bind(customerId,c.id).run();
  const due=new Date(Date.now()+3*86400000).toISOString().slice(0,10);
- const payload={customer:customerId,billingType:c.billing_type,value:c.amount_cents/100,externalReference:ref(c.id),description:'Contribuição voluntária — EBD Manager (teste Sandbox)',fine:{value:0},interest:{value:0}};
+ const payload={customer:customerId,billingType:c.billing_type,value:c.amount_cents/100,externalReference:ref(c.id),description:'Contribuição voluntária — EBD Manager',fine:{value:0},interest:{value:0}};
  let remote;
  try{
   remote=c.frequency==='MONTHLY'?await asaas(env,'/subscriptions','POST',{...payload,cycle:'MONTHLY',nextDueDate:due,pixAutomaticAuthorizationMode:'DISABLED'}):await asaas(env,'/payments','POST',{...payload,dueDate:due});
@@ -157,13 +157,13 @@ export async function contributionsApi(req,env){
   if(!['GET','POST'].includes(req.method))throw new FinanceError('Método inválido.',405);
   if(req.method==='POST'&&req.headers.get('Origin')!==ORIGIN)throw new FinanceError('Origem inválida.',403);
   await ensureContributionSchema(env);
-  if(path==='/api/contributions/config'&&req.method==='GET')return json({sandbox:true,min_cents:500,max_cents:5000000,available:!!env.ASAAS_API_KEY&&!!env.ASAAS_WEBHOOK_TOKEN,owner:isFinanceOwner(user,env)});
+  if(path==='/api/contributions/config'&&req.method==='GET')return json({sandbox:false,min_cents:500,max_cents:5000000,available:!!env.ASAAS_API_KEY&&!!env.ASAAS_WEBHOOK_TOKEN,owner:isFinanceOwner(user,env)});
   if(path.startsWith('/api/contributions/admin')){
    if(!isFinanceOwner(user,env))throw new FinanceError('Acesso exclusivo do proprietário da plataforma.',403);
    if(path==='/api/contributions/admin/setup-webhook'&&req.method==='POST')return json(await setupWebhook(env));
    if(path==='/api/contributions/admin/status'&&req.method==='GET'){
     const migration=await env.DB.prepare('SELECT creation_state FROM platform_contributions LIMIT 1').all();
-    return json({sandbox:true,api_key_configured:!!env.ASAAS_API_KEY,webhook_token_configured:!!env.ASAAS_WEBHOOK_TOKEN,owner_configured:!!(env.PLATFORM_OWNER_EMAIL||env.BIBLE_METRICS_ADMIN_EMAIL),migration_ready:!!migration});
+    return json({sandbox:false,api_key_configured:!!env.ASAAS_API_KEY,webhook_token_configured:!!env.ASAAS_WEBHOOK_TOKEN,owner_configured:!!(env.PLATFORM_OWNER_EMAIL||env.BIBLE_METRICS_ADMIN_EMAIL),migration_ready:!!migration});
    }
    if(path==='/api/contributions/admin'&&req.method==='GET'){const {financialReport}=await import('./contribution-report.mjs');return json(await financialReport(env,u.searchParams));}
    if(path==='/api/contributions/admin/reconcile'&&req.method==='POST'){await reconcileContributions(env);return json({success:true});}
