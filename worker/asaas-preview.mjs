@@ -5,13 +5,14 @@ export class FinanceError extends Error {
 }
 export async function asaas(env, path, method = 'GET', body) {
   if (!env.ASAAS_API_KEY) throw new FinanceError('Integração indisponível. O restante do aplicativo continua gratuito.');
-  let response;
+  let response; const started = Date.now();
   try {
     response = await fetch(ASAAS_URL + path, {
       method, headers: {access_token: env.ASAAS_API_KEY, 'User-Agent': 'EBD-Manager-Sandbox/1.0', 'Content-Type': 'application/json'},
-      ...(body === undefined ? {} : {body: JSON.stringify(body)}), signal: AbortSignal.timeout(30000), redirect: 'error'
+      ...(body === undefined ? {} : {body: JSON.stringify(body)}), signal: AbortSignal.timeout(30000), redirect: 'manual'
     });
-  } catch (error) { const kind = ['TimeoutError','AbortError'].includes(error?.name) ? 'timeout' : 'transport'; console.warn('Asaas Sandbox request failed', {method, resource: path.split('?')[0].split('/')[1], kind}); throw new FinanceError('Sem resposta do Asaas (' + kind + '). Consulte o histórico antes de tentar novamente.', 503, true); }
+  } catch (error) { const kind = ['TimeoutError','AbortError'].includes(error?.name) ? 'timeout' : 'transport'; const raw = String(error?.message || ''); const reason = /redirect/i.test(raw) ? 'redirect' : /dns|resolve/i.test(raw) ? 'dns' : /tls|ssl|certificate/i.test(raw) ? 'tls' : /header|invalid character|byte.?string/i.test(raw) ? 'invalid_header' : /abort|timeout/i.test(raw) ? 'timeout' : /connect|network|fetch/i.test(raw) ? 'network' : 'unknown'; console.warn('Asaas Sandbox request failed', {method, resource: path.split('?')[0].split('/')[1], kind, reason, elapsedMs: Date.now()-started}); throw new FinanceError('Sem resposta do Asaas (' + kind + ': '+reason+'). Consulte o histórico antes de tentar novamente.', 503, true); }
+  if(response.status>=300 && response.status<400){ console.warn('Asaas Sandbox redirect', {status:response.status, elapsedMs:Date.now()-started}); throw new FinanceError('Asaas retornou redirecionamento HTTP '+response.status+'. Nenhuma credencial foi encaminhada.',503,true); }
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     // Never expose provider payloads, documents or credentials in responses/logs.
