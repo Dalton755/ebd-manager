@@ -9,9 +9,9 @@ export async function asaas(env, path, method = 'GET', body) {
   try {
     response = await fetch(ASAAS_URL + path, {
       method, headers: {access_token: env.ASAAS_API_KEY, 'User-Agent': 'EBD-Manager-Sandbox/1.0', 'Content-Type': 'application/json'},
-      ...(body === undefined ? {} : {body: JSON.stringify(body)}), signal: AbortSignal.timeout(8000), redirect: 'error'
+      ...(body === undefined ? {} : {body: JSON.stringify(body)}), signal: AbortSignal.timeout(30000), redirect: 'error'
     });
-  } catch { throw new FinanceError('Sem resposta do Asaas. Consulte o histórico antes de tentar novamente.', 503, true); }
+  } catch (error) { const kind = ['TimeoutError','AbortError'].includes(error?.name) ? 'timeout' : 'transport'; console.warn('Asaas Sandbox request failed', {method, resource: path.split('?')[0].split('/')[1], kind}); throw new FinanceError('Sem resposta do Asaas (' + kind + '). Consulte o histórico antes de tentar novamente.', 503, true); }
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     // Never expose provider payloads, documents or credentials in responses/logs.
