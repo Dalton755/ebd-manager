@@ -1,4 +1,4 @@
-const ORIGIN = "https://ebd-manager-d1-preview.rochadalton00.workers.dev";
+const ORIGIN = "https://ebd.nethanel.com.br";
 const CALLBACK = ORIGIN + "/api/auth/google-callback";
 const SESSION = "__Host-ebd_session";
 const OAUTH = "__Host-ebd_oauth";
