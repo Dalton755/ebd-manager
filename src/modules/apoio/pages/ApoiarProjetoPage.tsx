@@ -33,7 +33,7 @@ export function ApoiarProjetoPage(){
   const h=await financeApi<History>('');setHistory(h);
   if(result.pending){setMessage('Tentativa em reconciliação. Atualize o histórico; não gere outra cobrança.');return;}
   attempt.current=null;sessionStorage.removeItem(storageKey);setDocument('');
-  setMessage('Contribuição de teste registrada. Nenhum pagamento real deve ser feito.');
+  setMessage('Contribuição registrada. A confirmação será atualizada após o pagamento.');
   const payment=h.payments.find(p=>p.contribution_id===result.id);if(payment)await show(payment);
  }
  async function copy(text:string){try{await navigator.clipboard.writeText(text);setMessage('Código copiado.');}catch{setMessage('Selecione o código abaixo para copiar.');}}
@@ -48,7 +48,7 @@ export function ApoiarProjetoPage(){
     <p className="font-semibold text-emerald-800"><ShieldCheck className="mr-2 inline" size={18}/>Nenhuma contribuição é obrigatória. Todos os recursos continuarão disponíveis gratuitamente.</p>
    </div>
   </section>
-  <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-amber-900">Ambiente de testes Asaas Sandbox. Não pague com dinheiro real.</p>
+  <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-amber-900">Ambiente de produção. As contribuições geram cobranças reais.</p>
   {config?.owner&&<Link className="inline-block font-semibold text-blue-700 underline" to="/administracao/contribuicoes">Abrir financeiro da plataforma</Link>}
   {error&&<p role="alert" className="rounded-xl bg-red-50 p-4 text-red-800">{error}</p>}
   {message&&<p role="status" className="rounded-xl bg-emerald-50 p-4 text-emerald-900">{message}</p>}
@@ -68,16 +68,16 @@ export function ApoiarProjetoPage(){
      <label className="block text-sm font-medium">Nome completo do contribuinte<input className={control+' mt-1'} required minLength={3} maxLength={150} autoComplete="name" value={name} onChange={e=>setName(e.target.value)}/></label>
      <label className="block text-sm font-medium">CPF ou CNPJ<input className={control+' mt-1'} required inputMode="numeric" maxLength={18} autoComplete="off" value={document} onChange={e=>setDocument(e.target.value)}/></label>
      <p className="text-xs leading-5 text-slate-600">Nome e documento são enviados ao Asaas para identificar o pagador. O documento não é salvo no banco do EBD Manager. Valor mínimo: R$ 5,00.</p>
-     <button className={button+' w-full'} type="submit">{busy?'Processando…':'Contribuir — gerar cobrança de teste'}</button>
+     <button className={button+' w-full'} type="submit">{busy?'Processando…':'Contribuir — gerar cobrança'}</button>
     </fieldset>
    </form>
    {selected&&<section className={card+' space-y-3'} aria-label="Dados do pagamento">
-    <div className="flex items-center justify-between gap-3"><h2 className="font-bold">Pagamento de teste · {money(selected.amount_cents)}</h2><button className="min-h-11 px-3" onClick={()=>{setSelected(null);setCharge(null);}}>Fechar</button></div>
+    <div className="flex items-center justify-between gap-3"><h2 className="font-bold">Pagamento · {money(selected.amount_cents)}</h2><button className="min-h-11 px-3" onClick={()=>{setSelected(null);setCharge(null);}}>Fechar</button></div>
     {!charge?<p>Carregando pagamento…</p>:<>
      <p>{charge.status==='CONFIRMED'?'Pagamento confirmado, aguardando liberação pelo Asaas.':statusLabel(charge.status)}</p>
-     {charge.pix&&<><img className="mx-auto h-auto w-56 max-w-full" src={'data:image/png;base64,'+charge.pix.encodedImage} alt="QR Code Pix da contribuição de teste"/><label className="block text-sm">Pix copia e cola<textarea readOnly className={control+' mt-1 break-all'} value={charge.pix.payload}/></label><button className={button} onClick={()=>void copy(charge.pix!.payload)}>Copiar código Pix</button><p className="text-xs text-slate-600">Validade informada pelo Asaas: {charge.pix.expirationDate}</p></>}
+     {charge.pix&&<><img className="mx-auto h-auto w-56 max-w-full" src={'data:image/png;base64,'+charge.pix.encodedImage} alt="QR Code Pix da contribuição"/><label className="block text-sm">Pix copia e cola<textarea readOnly className={control+' mt-1 break-all'} value={charge.pix.payload}/></label><button className={button} onClick={()=>void copy(charge.pix!.payload)}>Copiar código Pix</button><p className="text-xs text-slate-600">Validade informada pelo Asaas: {charge.pix.expirationDate}</p></>}
      {charge.boleto&&<><label className="block text-sm">Linha digitável<textarea className={control} readOnly value={charge.boleto.identificationField}/></label><button className={button} onClick={()=>void copy(charge.boleto!.identificationField)}>Copiar linha digitável</button></>}
-     <div className="flex flex-wrap gap-4">{charge.invoice_url&&<a className="py-2 font-semibold text-blue-700 underline" href={charge.invoice_url} target="_blank" rel="noopener noreferrer">Abrir fatura Sandbox</a>}{charge.boleto_url&&<a className="py-2 font-semibold text-blue-700 underline" href={charge.boleto_url} target="_blank" rel="noopener noreferrer">Abrir boleto</a>}</div>
+     <div className="flex flex-wrap gap-4">{charge.invoice_url&&<a className="py-2 font-semibold text-blue-700 underline" href={charge.invoice_url} target="_blank" rel="noopener noreferrer">Abrir fatura</a>}{charge.boleto_url&&<a className="py-2 font-semibold text-blue-700 underline" href={charge.boleto_url} target="_blank" rel="noopener noreferrer">Abrir boleto</a>}</div>
     </>}
    </section>}
    <section className={card+' space-y-4'}><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-bold">Minhas contribuições</h2><button disabled={busy} className="min-h-11 rounded-xl border px-3 text-sm" onClick={()=>void act(load)}>Atualizar histórico</button></div>
