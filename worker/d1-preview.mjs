@@ -38,15 +38,20 @@ export default {
     const { pathname } = new URL(request.url);
     if (pathname === "/api/health") {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
-      if (!env.DB) return json({ environment: "preview", revision: "contributions-sandbox-v27", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: false, d1_connected: false, migration_complete: false }, 503);
+      if (!env.DB) return json({ environment: "production", revision: "d1-production-v1", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: false, d1_connected: false, migration_complete: false }, 503);
       try {
         const result = await env.DB.prepare("SELECT 1 AS ok").first();
         const connected = result?.ok === 1;
         const financeCols=await env.DB.prepare("PRAGMA table_info(platform_contributions)").all();
         const financeReady=financeCols.results.some(c=>c.name==="creation_state");
-        return json({ environment: "preview", revision: "contributions-sandbox-v27", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: connected, migration_complete: false, contributions_schema_ready: financeReady, asaas_api_configured: !!env.ASAAS_API_KEY, asaas_webhook_configured: !!env.ASAAS_WEBHOOK_TOKEN, finance_owner_configured: !!(env.PLATFORM_OWNER_EMAIL||env.BIBLE_METRICS_ADMIN_EMAIL) }, connected ? 200 : 503);
+        const expected = ["0001_core.sql","0002_join_rate_limit.sql","0003_access_approvals.sql","0004_lessons.sql","0005_presentations.sql","0006_bible_cache.sql","0007_bible_metrics.sql","0008_attendance.sql","0009_notifications.sql","0010_push.sql","0011_contributions.sql","0012_contribution_operations.sql"];
+        const migrations = await env.DB.prepare("SELECT name FROM d1_migrations").all();
+        const applied = new Set(migrations.results.map(row=>row.name));
+        const authTables = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('usuarios','sessoes')").all();
+        const migrationComplete = connected && financeReady && expected.every(name=>applied.has(name)) && authTables.results.length===2;
+        return json({ environment: "production", revision: "d1-production-v1", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: connected, migration_complete: migrationComplete, contributions_schema_ready: financeReady, asaas_api_configured: !!env.ASAAS_API_KEY, asaas_webhook_configured: !!env.ASAAS_WEBHOOK_TOKEN, finance_owner_configured: !!(env.PLATFORM_OWNER_EMAIL||env.BIBLE_METRICS_ADMIN_EMAIL) }, connected ? 200 : 503);
       } catch {
-        return json({ environment: "preview", revision: "contributions-sandbox-v27", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: false, migration_complete: false }, 503);
+        return json({ environment: "production", revision: "d1-production-v1", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: false, migration_complete: false }, 503);
       }
     }
     if (pathname === "/api/contributions" || pathname.startsWith("/api/contributions/")) return contributionsApi(request,env);
