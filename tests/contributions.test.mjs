@@ -8,13 +8,13 @@ import {validDocument,validateContribution,paymentSnapshot,safeProviderUrl} from
 import {financialReport,reportFilters} from '../worker/contribution-report.mjs';
 const origin='https://ebd-manager-d1-preview.rochadalton00.workers.dev';
 const token='a'.repeat(43),otherToken='b'.repeat(43);
-function fixture(){
+function fixture(legacy=false){
  const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');
  db.exec(readFileSync(new URL('../d1/migrations/0001_core.sql',import.meta.url),'utf8'));
  db.exec(`CREATE TABLE usuarios(id TEXT PRIMARY KEY,email TEXT,nome TEXT,foto_url TEXT,created_at TEXT,ativo INTEGER);CREATE TABLE sessoes(token_hash TEXT,usuario_id TEXT,expira_em TEXT);`);
  for(const [i,t] of [[1,token],[2,otherToken]]){db.prepare('INSERT INTO usuarios VALUES (?,?,?,?,?,1)').run('u'+i,i===1?'owner@example.test':'admin@example.test','Test',null,'2026-01-01');db.prepare('INSERT INTO sessoes VALUES (?,?,?)').run(createHash('sha256').update(t).digest('base64url'),'u'+i,'2099-01-01');db.prepare("INSERT INTO pessoas(id,user_id,nome,email,perfil,status) VALUES (?,?,?,?,'ADMIN','ATIVO')").run('p'+i,'u'+i,'Test','person'+i+'@example.test');}
- for(const f of ['0011_contributions.sql','0012_contribution_operations.sql'])db.exec(readFileSync(new URL('../d1/migrations/'+f,import.meta.url),'utf8'));
- const adapter={prepare(sql){const stmt=db.prepare(sql);let args=[];const wrapped={bind(...a){args=a;return wrapped;},async first(){return stmt.get(...args)||null;},async all(){return {results:stmt.all(...args)};},async run(){return {meta:{changes:Number(stmt.run(...args).changes)}};}};return wrapped;},async batch(stmts){db.exec('BEGIN');try{const r=[];for(const s of stmts)r.push(await s.run());db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}}};
+ for(const f of (legacy?['0011_contributions.sql']:['0011_contributions.sql','0012_contribution_operations.sql']))db.exec(readFileSync(new URL('../d1/migrations/'+f,import.meta.url),'utf8'));
+ const adapter={prepare(sql){let args=[];const wrapped={bind(...a){args=a;return wrapped;},async first(){return db.prepare(sql).get(...args)||null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:Number(db.prepare(sql).run(...args).changes)}};}};return wrapped;},async batch(stmts){db.exec('BEGIN');try{const r=[];for(const s of stmts)r.push(await s.run());db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}}};
  const env={DB:adapter,ASAAS_API_KEY:'test-only',ASAAS_WEBHOOK_TOKEN:'webhook-test',PLATFORM_OWNER_EMAIL:'owner@example.test'};
  const payments=new Map(),customers=[],subscriptions=new Map(),calls=[];let failAfterPayment=false;
  const mock=async(url,options={})=>{assert.ok(url.startsWith('https://api-sandbox.asaas.com/v3/'));const u=new URL(url),path=u.pathname.slice(3),method=options.method||'GET',body=options.body?JSON.parse(options.body):null;calls.push({path,method,body});
@@ -113,4 +113,16 @@ test('webhook setup is owner-only and never returns the private token',async(t)=
  assert.equal((await f.api('/admin/setup-webhook','POST',undefined,{token:otherToken})).status,403);
  let r=await f.api('/admin/setup-webhook','POST');assert.equal(r.status,200);assert.equal((await r.text()).includes('webhook-test'),false);
  r=await f.api('/admin/setup-webhook','POST');assert.equal(r.status,200);assert.equal(hooks.length,1);f.db.close();
+});
+test('automatic financial migrations are repeatable and preserve existing contribution records',async()=>{
+ const {ensureContributionSchema}=await import('../worker/contribution-migrations.mjs');
+ const f=fixture(true);f.db.prepare("INSERT INTO platform_contributions(id,pessoa_id,amount_cents,frequency,billing_type) VALUES ('preserved','p1',500,'ONCE','PIX')").run();
+ await ensureContributionSchema(f.env);await ensureContributionSchema(f.env);
+ assert.equal(f.db.prepare('SELECT id FROM platform_contributions').get().id,'preserved');
+ assert.deepEqual(f.db.prepare('SELECT name FROM d1_migrations ORDER BY name').all().map(r=>r.name),['0011_contributions.sql','0012_contribution_operations.sql']);
+ assert.equal(f.db.prepare('PRAGMA foreign_key_check').all().length,0);f.db.close();
+});
+test('financial owner may reuse explicitly configured existing platform owner; never church role',()=>{
+ assert.equal(isFinanceOwner({email:'owner@example.test'},{BIBLE_METRICS_ADMIN_EMAIL:'owner@example.test'}),true);
+ assert.equal(isFinanceOwner({email:'admin@example.test',perfil:'ADMIN'},{BIBLE_METRICS_ADMIN_EMAIL:'owner@example.test'}),false);
 });

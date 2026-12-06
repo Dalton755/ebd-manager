@@ -38,13 +38,15 @@ export default {
     const { pathname } = new URL(request.url);
     if (pathname === "/api/health") {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
-      if (!env.DB) return json({ environment: "preview", revision: "contributions-sandbox-v26", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: false, d1_connected: false, migration_complete: false }, 503);
+      if (!env.DB) return json({ environment: "preview", revision: "contributions-sandbox-v27", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: false, d1_connected: false, migration_complete: false }, 503);
       try {
         const result = await env.DB.prepare("SELECT 1 AS ok").first();
         const connected = result?.ok === 1;
-        return json({ environment: "preview", revision: "contributions-sandbox-v26", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: connected, migration_complete: false }, connected ? 200 : 503);
+        const financeCols=await env.DB.prepare("PRAGMA table_info(platform_contributions)").all();
+        const financeReady=financeCols.results.some(c=>c.name==="creation_state");
+        return json({ environment: "preview", revision: "contributions-sandbox-v27", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: connected, migration_complete: false, contributions_schema_ready: financeReady, asaas_api_configured: !!env.ASAAS_API_KEY, asaas_webhook_configured: !!env.ASAAS_WEBHOOK_TOKEN, finance_owner_configured: !!(env.PLATFORM_OWNER_EMAIL||env.BIBLE_METRICS_ADMIN_EMAIL) }, connected ? 200 : 503);
       } catch {
-        return json({ environment: "preview", revision: "contributions-sandbox-v26", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: false, migration_complete: false }, 503);
+        return json({ environment: "preview", revision: "contributions-sandbox-v27", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: false, migration_complete: false }, 503);
       }
     }
     if (pathname === "/api/contributions" || pathname.startsWith("/api/contributions/")) return contributionsApi(request,env);

@@ -55,13 +55,13 @@ export async function withLock(env,id,fn) {
 }
 export const WEBHOOK_EVENTS=['PAYMENT_CREATED','PAYMENT_UPDATED','PAYMENT_CONFIRMED','PAYMENT_RECEIVED','PAYMENT_OVERDUE','PAYMENT_DELETED','PAYMENT_RESTORED','PAYMENT_REFUNDED','PAYMENT_PARTIALLY_REFUNDED','PAYMENT_REFUND_IN_PROGRESS','PAYMENT_REFUND_DENIED','PAYMENT_RECEIVED_IN_CASH_UNDONE','PAYMENT_CHARGEBACK_REQUESTED','PAYMENT_CHARGEBACK_DISPUTE','PAYMENT_AWAITING_CHARGEBACK_REVERSAL','PAYMENT_BANK_SLIP_CANCELLED','SUBSCRIPTION_CREATED','SUBSCRIPTION_UPDATED','SUBSCRIPTION_DELETED','SUBSCRIPTION_INACTIVATED'];
 export async function setupWebhook(env){
- if(!env.ASAAS_WEBHOOK_TOKEN||!env.PLATFORM_OWNER_EMAIL)throw new FinanceError('Configuração financeira incompleta.');
+ if(!env.ASAAS_WEBHOOK_TOKEN||!(env.PLATFORM_OWNER_EMAIL||env.BIBLE_METRICS_ADMIN_EMAIL))throw new FinanceError('Configuração financeira incompleta.');
  return withLock(env,'webhook-setup',async()=>{
  const url='https://ebd-manager-d1-preview.rochadalton00.workers.dev/api/contributions/webhook';
  const list=await asaas(env,'/webhooks?limit=100');
  const existing=list.data?.filter(w=>w.url===url)||[];
  if(existing.length>1)throw new FinanceError('Há webhooks duplicados para esta URL. Revise o painel do Asaas.',409);
- const payload={name:'EBD Manager — contribuições Sandbox',url,email:env.PLATFORM_OWNER_EMAIL,authToken:env.ASAAS_WEBHOOK_TOKEN,enabled:true,interrupted:false,sendType:'SEQUENTIALLY',events:WEBHOOK_EVENTS};
+ const payload={name:'EBD Manager — contribuições Sandbox',url,email:env.PLATFORM_OWNER_EMAIL||env.BIBLE_METRICS_ADMIN_EMAIL,authToken:env.ASAAS_WEBHOOK_TOKEN,enabled:true,interrupted:false,sendType:'SEQUENTIALLY',events:WEBHOOK_EVENTS};
  const saved=existing[0]?await asaas(env,'/webhooks/'+encodeURIComponent(existing[0].id),'PUT',payload):await asaas(env,'/webhooks','POST',payload);
  return {id:saved.id,url,events:WEBHOOK_EVENTS};
  });

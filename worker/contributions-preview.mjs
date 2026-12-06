@@ -1,3 +1,4 @@
+import {ensureContributionSchema} from "./contribution-migrations.mjs";
 import {getSession} from './auth-preview.mjs';
 import {asaas, FinanceError, validateContribution, paymentSnapshot, safeProviderUrl, withLock, setupWebhook} from './asaas-preview.mjs';
 const ORIGIN='https://ebd-manager-d1-preview.rochadalton00.workers.dev';
@@ -5,7 +6,7 @@ const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control
 const idPath=id=>encodeURIComponent(id);
 const ref=id=>'ebd-preview:'+id;
 const now=()=>new Date().toISOString();
-export const isFinanceOwner=(user,env)=>!!env.PLATFORM_OWNER_EMAIL && String(user?.email||'').toLowerCase()===String(env.PLATFORM_OWNER_EMAIL).trim().toLowerCase();
+export const isFinanceOwner=(user,env)=>!!(env.PLATFORM_OWNER_EMAIL||env.BIBLE_METRICS_ADMIN_EMAIL) && String(user?.email||'').toLowerCase()===String(env.PLATFORM_OWNER_EMAIL||env.BIBLE_METRICS_ADMIN_EMAIL).trim().toLowerCase();
 async function readBody(req,max=8192){
  if(!req.headers.get('Content-Type')?.startsWith('application/json')) throw new FinanceError('Envie JSON.',415);
  const reader=req.body?.getReader();if(!reader)throw new FinanceError('Dados ausentes.',400);
@@ -111,6 +112,7 @@ async function webhook(req,env){
  const hashes=await Promise.all([actual,expected].map(x=>crypto.subtle.digest('SHA-256',x)));
  let diff=0;const a=new Uint8Array(hashes[0]),b=new Uint8Array(hashes[1]);for(let i=0;i<a.length;i++)diff|=a[i]^b[i];
  if(diff)return json({error:'Token inválido.'},401);
+ await ensureContributionSchema(env);
  const event=await readBody(req,65536);
  if(typeof event.id!=='string'||event.id.length>200||typeof event.event!=='string'||event.event.length>100)throw new FinanceError('Evento inválido.',400);
  if(!event.event.startsWith('PAYMENT_')&&!event.event.startsWith('SUBSCRIPTION_'))return json({ignored:true});
@@ -139,7 +141,9 @@ async function webhook(req,env){
  });
 }
 export async function reconcileContributions(env){
- if(!env.ASAAS_API_KEY||!env.DB)return;
+ if(!env.DB)return;
+ await ensureContributionSchema(env);
+ if(!env.ASAAS_API_KEY)return;
  // Fair round-robin, including old charges for refunds missed during webhook outages.
  const rows=await env.DB.prepare("SELECT * FROM platform_contributions WHERE provider_customer_id IS NOT NULL AND creation_state IN ('READY','ATTEMPTED') ORDER BY COALESCE(last_reconciled_at,'') ASC LIMIT 3").all();
  for(const c of rows.results){try{await withLock(env,'person:'+c.pessoa_id,()=>reconcile(env,c));}catch{await env.DB.prepare('UPDATE platform_contributions SET last_reconciled_at=? WHERE id=?').bind(now(),c.id).run();}}
@@ -152,13 +156,14 @@ export async function contributionsApi(req,env){
   const user=await getSession(req,env);if(!user)throw new FinanceError('Entre na sua conta.',401);
   if(!['GET','POST'].includes(req.method))throw new FinanceError('Método inválido.',405);
   if(req.method==='POST'&&req.headers.get('Origin')!==ORIGIN)throw new FinanceError('Origem inválida.',403);
+  await ensureContributionSchema(env);
   if(path==='/api/contributions/config'&&req.method==='GET')return json({sandbox:true,min_cents:500,max_cents:5000000,available:!!env.ASAAS_API_KEY&&!!env.ASAAS_WEBHOOK_TOKEN,owner:isFinanceOwner(user,env)});
   if(path.startsWith('/api/contributions/admin')){
    if(!isFinanceOwner(user,env))throw new FinanceError('Acesso exclusivo do proprietário da plataforma.',403);
    if(path==='/api/contributions/admin/setup-webhook'&&req.method==='POST')return json(await setupWebhook(env));
    if(path==='/api/contributions/admin/status'&&req.method==='GET'){
     const migration=await env.DB.prepare('SELECT creation_state FROM platform_contributions LIMIT 1').all();
-    return json({sandbox:true,api_key_configured:!!env.ASAAS_API_KEY,webhook_token_configured:!!env.ASAAS_WEBHOOK_TOKEN,owner_configured:!!env.PLATFORM_OWNER_EMAIL,migration_ready:!!migration});
+    return json({sandbox:true,api_key_configured:!!env.ASAAS_API_KEY,webhook_token_configured:!!env.ASAAS_WEBHOOK_TOKEN,owner_configured:!!(env.PLATFORM_OWNER_EMAIL||env.BIBLE_METRICS_ADMIN_EMAIL),migration_ready:!!migration});
    }
    if(path==='/api/contributions/admin'&&req.method==='GET'){const {financialReport}=await import('./contribution-report.mjs');return json(await financialReport(env,u.searchParams));}
    if(path==='/api/contributions/admin/reconcile'&&req.method==='POST'){await reconcileContributions(env);return json({success:true});}

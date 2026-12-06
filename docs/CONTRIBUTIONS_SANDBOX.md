@@ -4,20 +4,20 @@ Implementação exclusiva da branch `migration/ebd-d1-preview`. Não publicar `m
 
 ## Estado da entrega em 06/12/2026
 
-Código implementado e testes locais executados. **Não equivale a publicação ou aprovação do fluxo real no Asaas.** Wrangler retornou `You are not authenticated. Please run wrangler login`. O painel Cloudflare também está sem sessão. A versão pública observada ainda era `push-monitoring-v25`.
+Código implementado e testes locais executados. **Não equivale a publicação ou aprovação do fluxo real no Asaas.** Wrangler retornou `You are not authenticated. Please run wrangler login`. O painel Cloudflare também está sem sessão. O build automático do Worker foi acionado pelo commit mesmo sem login CLI. O GitHub Actions não executou por cobrança: `The job was not started because your account is locked due to a billing issue.` A validação pública final deve ser conferida após o build Cloudflare.
 
 ## Configuração e publicação
 
-Worker `ebd-manager-d1-preview`, D1 `ebd-manager-db-preview` (`933a9792-47d3-4ed7-ac63-ae5c4648a1b2`). Preservar Secrets existentes `ASAAS_API_KEY` e `ASAAS_WEBHOOK_TOKEN`; nunca copiá-los para o frontend, Git ou logs. Configurar `PLATFORM_OWNER_EMAIL` com o e-mail Google exato confirmado pelo proprietário. Ausência dessa configuração nega acesso ao painel financeiro para todos, inclusive administradores de igrejas. Não inferir a identidade por cargo ou primeira conta cadastrada.
+Worker `ebd-manager-d1-preview`, D1 `ebd-manager-db-preview` (`933a9792-47d3-4ed7-ac63-ae5c4648a1b2`). Preservar Secrets existentes `ASAAS_API_KEY` e `ASAAS_WEBHOOK_TOKEN`; nunca copiá-los para o frontend, Git ou logs. Configurar `PLATFORM_OWNER_EMAIL` com o e-mail Google exato confirmado pelo proprietário. Se ausente, reutiliza exclusivamente `BIBLE_METRICS_ADMIN_EMAIL`, a configuração preexistente que já identifica o proprietário da plataforma. Ausência dessa configuração nega acesso ao painel financeiro para todos, inclusive administradores de igrejas. Não inferir a identidade por cargo ou primeira conta cadastrada.
 
 Após autenticação da conta Cloudflare autorizada:
 
 1. Conferir `npx wrangler secret list --name ebd-manager-d1-preview` (apenas nomes).
 2. Consultar `npx wrangler d1 migrations list ebd-manager-db-preview --remote` e o schema antes de aplicar. Migrações históricas podem ter sido aplicadas manualmente: não reaplicar cegamente alterações antigas ou marcar migrações não verificadas como aplicadas.
-3. Aplicar 0011 e 0012 no D1 de homologação; 0012 é aditiva e preserva o ledger existente. Validar colunas e `PRAGMA foreign_key_check`. Se o controle de migrações já estiver consistente, usar `npx wrangler d1 migrations apply ebd-manager-db-preview --remote`.
+3. O Worker aplica automaticamente apenas 0011 e 0012 pelo binding D1 ao executar a reconciliação agendada ou uma requisição financeira autenticada. Valida o schema existente, executa cada conjunto em batch atômico e registra somente essas duas migrações em d1_migrations. 0012 é aditiva e preserva o ledger existente. Se for necessário aplicar pela CLI, Validar colunas e `PRAGMA foreign_key_check`. Se o controle de migrações já estiver consistente, usar `npx wrangler d1 migrations apply ebd-manager-db-preview --remote`.
 4. Executar `npm test`, `npm run build` e `npx wrangler deploy --dry-run`.
 5. Publicar apenas o Worker de homologação com `npx wrangler deploy --keep-vars`, preservando variáveis configuradas no painel.
-6. Conferir `/api/health` com revisão `contributions-sandbox-v26` e `/api/contributions/admin/status` com sessão do proprietário. Esta última retorna somente indicadores booleanos de configuração.
+6. Conferir `/api/health` com revisão `contributions-sandbox-v27` e `/api/contributions/admin/status` com sessão do proprietário. A saúde pública também informa presença dos Secrets (somente booleanos), configuração do proprietário e disponibilidade da nova estrutura financeira.
 7. Abrir `/administracao/contribuicoes` e usar **Configurar confirmação automática**: o backend lista e cria/atualiza apenas o webhook desta homologação, reutilizando o Secret. Não modifica outros webhooks. A operação exige proprietário e Origin válido.
 
 ## Webhook
