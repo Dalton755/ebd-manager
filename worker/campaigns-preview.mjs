@@ -1,4 +1,5 @@
 import {getSession} from "./auth-preview.mjs";
+import {ensureNotificationSchema} from "./notification-migrations.mjs";
 const json=(x,status=200)=>Response.json(x,{status,headers:{"Cache-Control":"no-store"}});
 export async function dispatchCampaigns(env){
  const now=new Date().toISOString();
@@ -16,6 +17,7 @@ export async function campaignApi(req,env){
  const user=await getSession(req,env);if(!user)return json({error:"Sessão inválida."},401);
  const admin=await env.DB.prepare("SELECT p.id,p.igreja_id FROM pessoas p JOIN igrejas i ON i.id=p.igreja_id WHERE p.user_id=? AND p.perfil='ADMIN' AND p.ativo=1 AND p.status='ATIVO' AND i.ativa=1").bind(user.id).first();
  if(!admin)return json({error:"Acesso administrativo necessário."},403);
+ await ensureNotificationSchema(env);
  const church=admin.igreja_id,u=new URL(req.url);
  if(req.method==="GET"){
  const {results}=await env.DB.prepare("SELECT c.*,(SELECT count(*) FROM notificacoes_campanha_destinatarios d JOIN notificacoes n ON n.id=d.notificacao_id WHERE d.campanha_id=c.id AND n.igreja_id=c.igreja_id) AS processadas,(SELECT count(*) FROM notificacoes_campanha_destinatarios d JOIN notificacoes n ON n.id=d.notificacao_id WHERE d.campanha_id=c.id AND n.igreja_id=c.igreja_id AND n.lida=1) AS lidas,(SELECT count(*) FROM notificacoes_push_envios e WHERE e.igreja_id=c.igreja_id AND e.campanha_id=c.id AND e.status='ACEITO') AS aceitos,(SELECT count(*) FROM notificacoes_push_envios e WHERE e.igreja_id=c.igreja_id AND e.campanha_id=c.id AND e.status='FALHA') AS falhas,(SELECT count(*) FROM notificacoes_push_envios e WHERE e.igreja_id=c.igreja_id AND e.campanha_id=c.id AND e.status='IGNORADO_PREFERENCIA') AS ignorados FROM notificacoes_campanhas c WHERE c.igreja_id=? ORDER BY c.criado_em DESC LIMIT 100").bind(church).all();

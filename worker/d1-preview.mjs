@@ -2,6 +2,7 @@ import {contributionsApi,reconcileContributions} from "./contributions-preview.m
 import {campaignApi,dispatchCampaigns} from "./campaigns-preview.mjs";
 import {dispatchReminders,reminderSettings} from "./reminders-preview.mjs";
 import {pushApi,dispatchPush} from "./push-preview.mjs";
+import {ensureNotificationSchema} from "./notification-migrations.mjs";
 import { notifications } from "./notifications-preview.mjs";
 import { dashboard } from "./dashboard-preview.mjs";
 import { studentPortal } from "./student-portal-preview.mjs";
@@ -111,7 +112,19 @@ async function pushSetup(request,env){
 }
 
 export default {
-  async scheduled(_event,env,ctx){ctx.waitUntil(reconcileContributions(env).catch(e=>console.error("contributions",e?.name)));ctx.waitUntil((async()=>{try{await dispatchReminders(env);}catch(e){console.error("reminders",e?.message);}try{await dispatchCampaigns(env);}catch(e){console.error("campaigns",e?.name);}await dispatchPush(env);})());},
+  async scheduled(_event,env,ctx){
+    ctx.waitUntil(reconcileContributions(env).catch(e=>console.error("contributions",e?.name)));
+    ctx.waitUntil((async()=>{
+      try{await ensureNotificationSchema(env);}
+      catch(e){console.error("notification_schema",e?.message);return;}
+      try{await dispatchReminders(env);}
+      catch(e){console.error("reminders",e?.message);}
+      try{await dispatchCampaigns(env);}
+      catch(e){console.error("campaigns",e?.name);}
+      try{await dispatchPush(env);}
+      catch(e){console.error("push_dispatch",e?.message);}
+    })());
+  },
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (pathname === "/api/health") {

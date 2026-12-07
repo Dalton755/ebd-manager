@@ -1,5 +1,6 @@
 import {encryptPush,validateSubscription} from "./push-encryption.mjs";
 import {getSession} from "./auth-preview.mjs";
+import {ensureNotificationSchema} from "./notification-migrations.mjs";
 const json=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
 const hosts=new Set(["fcm.googleapis.com","updates.push.services.mozilla.com","web.push.apple.com"]);
 const encode=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
@@ -31,6 +32,8 @@ export async function pushApi(req,env){
   const user=await getSession(req,env);if(!user)return json({error:"Sessão inválida."},401);
   const actor=await env.DB.prepare("SELECT p.id,p.igreja_id FROM pessoas p JOIN igrejas i ON i.id=p.igreja_id WHERE p.user_id=? AND p.ativo=1 AND p.status='ATIVO' AND i.ativa=1").bind(user.id).first();
   if(!actor)return json({error:"Acesso não permitido."},403);
+  // Autoriza primeiro; só então prepara o esquema faltante no D1.
+  await ensureNotificationSchema(env);
   const u=new URL(req.url),action=u.pathname.split("/")[3];
   if(action==="preferences"){
    const categories=["AULAS","LEMBRETES","HORARIOS","CHECKIN","COMUNICADOS","PROFESSORES"];
@@ -66,7 +69,13 @@ export async function pushApi(req,env){
    return status>=200&&status<300?json({ok:true,accepted:true}):json({error:"O serviço de notificações recusou o envio.",status},502);
   }
   return json({error:"Operação indisponível."},404);
- }catch(e){console.error("push_api",e?.name);return json({error:"Não foi possível configurar ou enviar o aviso."},503);}
+ }catch(e){
+  console.error("push_api",e?.name,e?.message);
+  const database=String(e?.message||"").toLowerCase();
+  if(database.includes("no such table")||database.includes("no such column")||database.includes("push base"))
+   return json({error:"Estrutura de notificações indisponível no banco D1."},503);
+  return json({error:"Não foi possível configurar ou enviar o aviso."},503);
+ }
 }
 export async function dispatchPush(env){
  try{
