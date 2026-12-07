@@ -19,7 +19,21 @@ export const PushNotificationService={
   sub??=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
   await sync(sub);localStorage.setItem(flag,_pessoaId);return true;
  },
- async ativo(pessoaId:string){if(!supported()||localStorage.getItem(flag)!==pessoaId||Notification.permission!=="granted")return false;return !!(await (await registration()).pushManager.getSubscription());},
+ async ativo(pessoaId:string){
+  if(!supported()||localStorage.getItem(flag)!==pessoaId||Notification.permission!=="granted")return false;
+  // A migração do banco D1 pode ter removido o cadastro no servidor,
+  // mesmo que a inscrição do navegador e o indicador local continuem ativos.
+  // Ao abrir o sino, restauramos o vínculo de forma silenciosa e segura.
+  const reg=await registration();
+  const sub=await reg.pushManager.getSubscription();
+  if(!sub)return false;
+  const config=await call<{configured:boolean;publicKey:string|null}>("config");
+  if(!config.configured||!config.publicKey)return false;
+  const oldKey=sub.options.applicationServerKey;
+  if(!oldKey||String(new Uint8Array(oldKey))!==String(new Uint8Array(keyBytes(config.publicKey))))return false;
+  await sync(sub);
+  return true;
+ },
  async desativar(){localStorage.removeItem(flag);if(!supported())return;const reg=await navigator.serviceWorker.getRegistration("/");const sub=await reg?.pushManager.getSubscription();if(sub){try{await call("remove",sub.endpoint);}finally{await sub.unsubscribe();}}},
  async teste(){const sub=await (await registration()).pushManager.getSubscription();if(!sub)throw new Error("Ative os avisos primeiro.");await sync(sub);await call("test",sub.endpoint);},
 };
