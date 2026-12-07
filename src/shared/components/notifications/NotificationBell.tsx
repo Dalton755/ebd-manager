@@ -52,8 +52,8 @@ export function NotificationBell(){
       <button type="button" disabled={pushBusy} onClick={()=>void pushAction(pushOn?"disable":"enable")} className="rounded-lg border border-blue-200 px-3 py-2 font-semibold text-blue-700 disabled:opacity-50">{pushOn?"Desativar avisos":"Ativar avisos"}</button>
       {pushOn&&<button type="button" disabled={pushBusy} onClick={()=>void pushAction("test")} className="rounded-lg bg-blue-600 px-3 py-2 font-semibold text-white disabled:opacity-50">Enviar teste</button>}
      </div>
+     {pushMessage&&<p role="status" className={"mt-2 rounded-lg border px-3 py-2 text-xs font-semibold "+(pushMessage.startsWith("Avisos ativados")||pushMessage.startsWith("Aviso aceito")||pushMessage.startsWith("Avisos desativados")?"border-green-200 bg-green-50 text-green-800":"border-amber-200 bg-amber-50 text-amber-900")}>{pushMessage}</p>}
      <Preferences key={pessoa?.id}/>
-     {pushMessage&&<p role="status" className="mt-2 text-slate-700">{pushMessage}</p>}
     </div>
     <div className="max-h-[40dvh] overflow-y-auto overscroll-contain">
      {error?<p role="alert" className="p-4 text-sm text-red-700">{error}</p>:inbox.items.length===0?<p className="p-8 text-center text-sm text-slate-500">Nenhuma notificação.</p>:inbox.items.map(item=><button key={item.id} type="button" onClick={()=>void read(item)} className={"flex w-full gap-3 border-b border-slate-100 p-4 text-left "+(item.lida?"bg-white":"bg-blue-50")}><span className="shrink-0 text-blue-600">{item.lida?<Check size={18}/>:<Bell size={18}/>}</span><span className="min-w-0"><span className="block text-sm font-semibold text-slate-900">{item.titulo}</span><span className="mt-1 block break-words text-xs text-slate-600">{item.mensagem}</span><span className="mt-1 block text-[10px] text-slate-400">{new Date(item.created_at).toLocaleString("pt-BR")}</span></span></button>)}
