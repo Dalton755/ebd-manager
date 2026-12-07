@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto';
 import {contributionsApi,isFinanceOwner} from '../worker/contributions-preview.mjs';
 import {validDocument,validateContribution,paymentSnapshot,safeProviderUrl} from '../worker/asaas-preview.mjs';
 import {financialReport,reportFilters} from '../worker/contribution-report.mjs';
-const origin='https://ebd-manager-d1-preview.rochadalton00.workers.dev';
+const origin='https://ebd.nethanel.com.br';
 const token='a'.repeat(43),otherToken='b'.repeat(43);
 function fixture(legacy=false){
  const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');
@@ -17,10 +17,10 @@ function fixture(legacy=false){
  const adapter={prepare(sql){let args=[];const wrapped={bind(...a){args=a;return wrapped;},async first(){return db.prepare(sql).get(...args)||null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:Number(db.prepare(sql).run(...args).changes)}};}};return wrapped;},async batch(stmts){db.exec('BEGIN');try{const r=[];for(const s of stmts)r.push(await s.run());db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}}};
  const env={DB:adapter,ASAAS_API_KEY:'test-only',ASAAS_WEBHOOK_TOKEN:'webhook-test',PLATFORM_OWNER_EMAIL:'owner@example.test'};
  const payments=new Map(),customers=[],subscriptions=new Map(),calls=[];let failAfterPayment=false;
- const mock=async(url,options={})=>{assert.ok(url.startsWith('https://api-sandbox.asaas.com/v3/'));const u=new URL(url),path=u.pathname.slice(3),method=options.method||'GET',body=options.body?JSON.parse(options.body):null;calls.push({path,method,body});
+ const mock=async(url,options={})=>{assert.ok(url.startsWith('https://api.asaas.com/v3/'));const u=new URL(url),path=u.pathname.slice(3),method=options.method||'GET',body=options.body?JSON.parse(options.body):null;calls.push({path,method,body});
   if(path==='/customers'&&method==='GET')return Response.json({data:customers.filter(c=>c.externalReference===u.searchParams.get('externalReference'))});
   if(path==='/customers'&&method==='POST'){const c={...body,id:'cus_'+(customers.length+1)};customers.push(c);return Response.json(c);}
-  if(path==='/payments'&&method==='POST'){const p={...body,id:'pay_'+(payments.size+1),status:'PENDING',invoiceUrl:'https://sandbox.asaas.com/i/test',bankSlipUrl:'https://sandbox.asaas.com/b/pdf',netValue:body.value-0.5};payments.set(p.id,p);if(failAfterPayment)throw new Error('Simulated network loss after commit');return Response.json(p);}
+  if(path==='/payments'&&method==='POST'){const p={...body,id:'pay_'+(payments.size+1),status:'PENDING',invoiceUrl:'https://www.asaas.com/i/test',bankSlipUrl:'https://www.asaas.com/b/pdf',netValue:body.value-0.5};payments.set(p.id,p);if(failAfterPayment)throw new Error('Simulated network loss after commit');return Response.json(p);}
   if(path==='/payments'&&method==='GET')return Response.json({data:[...payments.values()].filter(p=>p.externalReference===u.searchParams.get('externalReference')),hasMore:false});
   if(path==='/subscriptions'&&method==='GET')return Response.json({data:[...subscriptions.values()].filter(p=>p.externalReference===u.searchParams.get('externalReference'))});
   if(path==='/subscriptions'&&method==='POST'){const s={...body,id:'sub_'+(subscriptions.size+1),status:'ACTIVE'};subscriptions.set(s.id,s);const p={...body,id:'pay_'+(payments.size+1),subscription:s.id,status:'PENDING',dueDate:body.nextDueDate,netValue:body.value-0.5};payments.set(p.id,p);return Response.json(s);}
@@ -32,7 +32,7 @@ function fixture(legacy=false){
  const api=(...args)=>contributionsApi(req(...args),env);
  return {db,env,api,req,mock,payments,subscriptions,customers,calls,setFail:()=>{failAfterPayment=true;}};
 }
-const body={amount_cents:1000,frequency:'ONCE',billing_type:'PIX',name:'Test Sandbox',document:'52998224725'};
+const body={amount_cents:1000,frequency:'ONCE',billing_type:'PIX',name:'Test Fixture',document:'52998224725'};
 test('validates money, modality and document; provider URLs cannot inject scripts',()=>{
  assert.ok(validDocument(body.document));assert.ok(validDocument('11222333000181'));assert.equal(validDocument('11111111111'),false);assert.equal(validDocument('52998224726'),false);
  for(const n of [0,499,500.5,NaN,Infinity,5000001,'1000'])assert.throws(()=>validateContribution({...body,amount_cents:n}));
