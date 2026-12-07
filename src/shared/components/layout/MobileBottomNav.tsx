@@ -2,6 +2,7 @@ import {
     BookOpen,
     ClipboardCheck,
     Home,
+    History,
     Menu,
     Users,
 } from "lucide-react";
@@ -56,7 +57,7 @@ export function MobileBottomNav({
     const itens: Item[] = [];
 
     const rotaInicio =
-        temPermissao(
+        perfil !== "PROFESSOR" && temPermissao(
             perfil,
             "VER_DASHBOARD"
         )
@@ -145,7 +146,7 @@ export function MobileBottomNav({
         });
 
     } else if (
-        temPermissao(
+        perfil === "ALUNO" && temPermissao(
             perfil,
             "FAZER_CHECKIN"
         )
@@ -189,10 +190,14 @@ export function MobileBottomNav({
         });
     }
 
+    if (perfil === "ALUNO" && temPermissao(perfil, "VER_MINHAS_PRESENCAS")) {
+        itens.push({label:"Presenças",to:"/minhas-presencas",icon:History,ativo:pathname=>pathname==="/minhas-presencas"});
+    }
+
     return (
         <nav
             aria-label="Navegação principal"
-            className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/80 bg-white/92 px-2 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-1.5 shadow-[0_-10px_35px_rgba(15,23,42,0.08)] backdrop-blur-xl md:hidden"
+            className="relative z-30 w-full shrink-0 border-t border-slate-200 bg-white px-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-1.5 shadow-[0_-4px_18px_rgba(15,23,42,0.06)] md:hidden"
         >
             <div className="mx-auto flex max-w-lg items-stretch justify-around">
 
@@ -216,9 +221,8 @@ export function MobileBottomNav({
 
                             return (
                                 <button
-                                    key={
-                                        item.to
-                                    }
+                                    key={item.to}
+                                    aria-current={ativo ? "page" : undefined}
                                     type="button"
                                     onClick={() =>
                                         navigate(
@@ -227,8 +231,8 @@ export function MobileBottomNav({
                                     }
                                     className={
                                         ativo
-                                            ? "flex min-w-0 flex-1 flex-col items-center gap-1 rounded-xl bg-blue-50 px-2 py-2 text-blue-700"
-                                            : "flex min-w-0 flex-1 flex-col items-center gap-1 rounded-xl px-2 py-2 text-slate-500 transition active:bg-slate-100"
+                                            ? "flex min-w-0 flex-1 flex-col items-center gap-1 rounded-xl bg-blue-50 px-1 py-2 text-blue-700"
+                                            : "flex min-w-0 flex-1 flex-col items-center gap-1 rounded-xl px-1 py-2 text-slate-500 transition active:bg-slate-100"
                                     }
                                 >
                                     <Icon
@@ -253,10 +257,10 @@ export function MobileBottomNav({
 
                 <button
                     type="button"
-                    onClick={
-                        onOpenMenu
-                    }
-                    className="flex min-w-0 flex-1 flex-col items-center gap-1 rounded-xl px-2 py-2 text-slate-500"
+                    onClick={onOpenMenu}
+                    aria-label="Abrir menu principal"
+                    aria-haspopup="dialog"
+                    className="flex min-w-0 flex-1 flex-col items-center gap-1 rounded-xl px-1 py-2 text-slate-500"
                 >
                     <Menu
                         size={

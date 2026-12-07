@@ -36,3 +36,8 @@ dist
 .env.production
 .env.*.local
 .vercel
+
+# Local Cloudflare state and secrets
+.wrangler/
+.dev.vars
+.dev.vars.*

@@ -19,10 +19,6 @@ import {
 } from "sonner";
 
 import {
-    PeopleService,
-} from "@/modules/people/services/PeopleService";
-
-import {
     LessonService,
 } from "@/modules/lessons/services/LessonService";
 
@@ -676,10 +672,7 @@ export function AttendancePage() {
                 presencas,
             ] =
                 await Promise.all([
-                    PeopleService
-                        .listar(
-                            pessoa.igreja_id
-                        ),
+                    AttendanceService.listarAlunosDaAula(filtros.aulaId),
 
                     AttendanceService
                         .listarPorAula(
@@ -726,8 +719,7 @@ export function AttendancePage() {
                                 (
                                     presenca
                                 ) =>
-                                    presenca.pessoa_id ===
-                                    aluno.id
+                                    presenca.pessoa_id === aluno.id && presenca.status_validacao !== "REJEITADO"
                             ),
                     })
                 );

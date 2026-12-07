@@ -1,3 +1,7 @@
+import { PlatformFinancePage } from "@/modules/apoio/pages/PlatformFinancePage";
+import { NotificationCenterPage } from "@/modules/administration/pages/NotificationCenterPage";
+import { PushSetupPage } from "@/modules/administration/pages/PushSetupPage";
+import { BibleMetricsPage } from "@/modules/administration/pages/BibleMetricsPage";
 import { ApoiarProjetoPage } from "@/modules/apoio/pages/ApoiarProjetoPage";
 import {
     useEffect,
@@ -305,6 +309,10 @@ function RotaInicial() {
 
 export const router = createBrowserRouter([
     {
+        path: "/configurar-push.html",
+        element: <Navigate to="/administracao/configurar-push" replace />,
+    },
+    {
         path: "/login",
         element: <LoginPage />,
     },
@@ -439,6 +447,10 @@ export const router = createBrowserRouter([
                 element: <RecursosPage />,
             },
 
+            {
+                path: "administracao/contribuicoes",
+                element: <PlatformFinancePage />,
+            },
             {
                 path: "apoiar",
                 element: <ApoiarProjetoPage />,
@@ -619,6 +631,18 @@ export const router = createBrowserRouter([
                 ),
             },
 
+            {
+                path: "administracao/notificacoes",
+                element: <NotificationCenterPage />,
+            },
+            {
+                path: "administracao/configurar-push",
+                element: <PushSetupPage />,
+            },
+            {
+                path: "administracao/consumo-biblico",
+                element: <BibleMetricsPage />,
+            },
             {
                 path: "administracao/aprovacoes",
                 element: (

@@ -1,7 +1,9 @@
+import { FinanceNavLink } from "@/modules/apoio/components/FinanceNavLink";
 import { NavLink } from "react-router-dom";
 
 
 import {
+    Home,
     LayoutDashboard,
     Users,
     GraduationCap,
@@ -16,6 +18,8 @@ import {
     Settings,
     Building2,
     HeartHandshake,
+    Activity,
+    Bell,
 } from "lucide-react";
 
 import { useAuth } from "@/modules/auth/hooks/useAuth";
@@ -120,40 +124,43 @@ export function Sidebar({
         temAcesso("VER_MINHAS_PRESENCAS");
 
     return (
-        <aside className="flex h-full min-h-0 w-full flex-col border-r border-slate-200 bg-white">
+        <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-white">
 
-            <div className="shrink-0 mb-8 flex justify-center px-4">
+            <div className="shrink-0 flex justify-center px-3 py-2">
 
                 {plano?.plano?.nome === "Igreja" && igrejaLogoUrl ? (
                     <img
                         src={igrejaLogoUrl}
                         alt={igrejaNome ?? "Igreja"}
-                        className="h-auto w-full max-w-[180px] max-h-[80px] object-contain"
+                        className="h-auto w-full max-w-[140px] max-h-[76px] object-contain"
                     />
                 ) : (
                     <img
                         src="/logo-ebd-manager.png"
                         alt="EBD Manager"
-                        className="h-auto w-full max-w-[180px] object-contain"
+                        className="h-auto max-h-[76px] w-full max-w-[140px] object-contain"
                     />
                 )}
 
             </div>
 
-            <nav className="min-h-0 flex-1 overflow-y-auto space-y-2 px-2 pb-4">
+            <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain space-y-1 px-1 pb-3">
 
+                {pessoa?.perfil === "ALUNO" || pessoa?.perfil === "PROFESSOR" ? (
+                    <MenuItem to="/inicio" end icon={Home} label="Início" permission="VER_MINHAS_AULAS" onNavigate={onNavigate} />
+                ) : null}
                 {/* MENU ADMINISTRATIVO */}
 
                 {temMenuAdministrativo && (
                     <>
-                        <MenuItem
+                        {pessoa?.perfil !== "PROFESSOR" && <MenuItem
                             to="/"
                             end
                             icon={LayoutDashboard}
                             label="Dashboard"
                             permission="VER_DASHBOARD"
                             onNavigate={onNavigate}
-                        />
+                        />}
 
                         <MenuItem
                             to="/pessoas"
@@ -229,13 +236,22 @@ export function Sidebar({
                     <>
                         <div className="my-4 border-t border-[#E8DFD1]" />
 
-                        <MenuItem
+                        {pessoa?.perfil === "ADMIN" && <MenuItem
                             to="/administracao/aprovacoes"
                             icon={UserCog}
-                            label="Aprovação de usuários"
+                            label="Autorização"
                             permission="APROVAR_USUARIOS"
                             onNavigate={onNavigate}
-                        />
+                        />}
+
+                        {pessoa?.perfil === "ADMIN" && <MenuItem to="/administracao/notificacoes" icon={Bell} label="Central de Notificações" permission="APROVAR_USUARIOS" onNavigate={onNavigate} />}
+                        {pessoa?.perfil === "ADMIN" && <MenuItem
+                            to="/administracao/consumo-biblico"
+                            icon={Activity}
+                            label="Consumo bíblico"
+                            permission="APROVAR_USUARIOS"
+                            onNavigate={onNavigate}
+                        />}
 
                         <PlanGuard recurso="SOLICITACOES_SENHA">
                             <MenuItem
@@ -297,13 +313,13 @@ export function Sidebar({
                             onNavigate={onNavigate}
                         />
 
-                        <MenuItem
+                        {pessoa?.perfil === "ALUNO" && <MenuItem
                             to="/aluno/checkin"
                             icon={MapPin}
                             label="Check-in"
                             permission="FAZER_CHECKIN"
                             onNavigate={onNavigate}
-                        />
+                        />}
 
                         <MenuItem
                             to="/minhas-presencas"
@@ -334,22 +350,6 @@ export function Sidebar({
                     </>
                 )}
 
-                {/* Apoio é totalmente voluntário e não limita funcionalidades. */}
-                {pessoa?.perfil !== "PENDENTE" && (
-                    <NavLink
-                        to="/apoiar"
-                        onClick={() => onNavigate?.()}
-                        className={({ isActive }) =>
-                            isActive
-                                ? "flex items-center gap-3 rounded-xl bg-amber-100 px-3 py-2.5 font-semibold text-amber-900"
-                                : "flex items-center gap-3 rounded-xl px-3 py-2.5 text-slate-700 transition hover:bg-amber-50 hover:text-amber-900"
-                        }
-                    >
-                        <HeartHandshake size={18} className="text-amber-600" />
-                        Apoiar o projeto
-                    </NavLink>
-                )}
-
                 {/* ADMINISTRAÇÃO DA PLATAFORMA */}
 
                 {isSuperAdmin && (
@@ -374,8 +374,18 @@ export function Sidebar({
                     </>
                 )}
 
+            <FinanceNavLink onNavigate={onNavigate} />
             </nav>
+            <div className="shrink-0 border-t border-slate-200 p-2">
+                {pessoa && pessoa.perfil !== "PENDENTE" && (
+                    <NavLink to="/apoiar" onClick={onNavigate}
+                        className={({isActive}) => "flex min-h-11 items-center gap-3 rounded-xl border border-amber-200 px-3 py-2.5 text-sm font-bold text-amber-900 " + (isActive ? "bg-amber-100" : "bg-amber-50 hover:bg-amber-100")}>
+                        <HeartHandshake size={20} className="shrink-0 text-amber-700" />
+                        <span>Apoie este projeto<span className="block text-[11px] font-normal text-amber-800">Contribuição voluntária</span></span>
+                    </NavLink>
+                )}
+            </div>
 
-        </aside>
+        </div>
     );
 }

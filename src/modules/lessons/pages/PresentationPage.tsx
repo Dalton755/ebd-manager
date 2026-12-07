@@ -1223,6 +1223,34 @@ export function PresentationPage() {
         }
     }
 
+    // Report actual displayed API.Bible passages using anonymous device/session IDs.
+    useEffect(() => {
+        const token = passagemBiblica?.fumsToken;
+        if (!token || !referenciaSelecionada || carregandoPassagem || erroPassagem) return;
+        const timer = window.setTimeout(() => {
+            try {
+                const getId = (storage: Storage, key: string) => {
+                    const existing = storage.getItem(key);
+                    if (existing) return existing;
+                    const id = crypto.randomUUID();
+                    storage.setItem(key, id);
+                    return id;
+                };
+                const params = new URLSearchParams({
+                    t: token,
+                    dId: getId(localStorage, "ebd:fums-device"),
+                    sId: getId(sessionStorage, "ebd:fums-session"),
+                });
+                void fetch("https://fums.api.bible/f3?" + params.toString(), {
+                    mode: "no-cors", credentials: "omit", referrerPolicy: "no-referrer", keepalive: true,
+                }).catch(() => {});
+            } catch (error) {
+                console.warn("Não foi possível registrar a leitura bíblica.", error);
+            }
+        }, 0);
+        return () => window.clearTimeout(timer);
+    }, [passagemBiblica?.fumsToken, referenciaSelecionada, carregandoPassagem, erroPassagem]);
+
     async function carregarPassagemBiblica(
         referencia: ReferenciaBiblica,
         codigoTraducao: string
@@ -2886,9 +2914,7 @@ const pdf =
             className={
                 telaCheiaAtiva
                     ? "relative flex h-dvh w-screen flex-col overflow-hidden bg-slate-950 text-white"
-                    : pessoa?.perfil && pessoa.perfil !== "ADMIN"
-                        ? "relative flex h-[calc(100dvh-9.5rem)] min-h-[360px] flex-col overflow-hidden rounded-2xl bg-slate-950 text-white md:h-[calc(100dvh-1rem)] md:min-h-[520px]"
-                        : "relative flex h-[calc(100dvh-1rem)] min-h-[520px] flex-col overflow-hidden rounded-2xl bg-slate-950 text-white"
+                    : "relative flex h-[calc(100dvh-9rem-env(safe-area-inset-bottom,0px))] min-h-0 flex-col overflow-hidden rounded-2xl bg-slate-950 text-white sm:h-[calc(100dvh-10rem-env(safe-area-inset-bottom,0px))] md:h-[calc(100dvh-7rem)]"
             }
         >
 
@@ -3400,7 +3426,7 @@ const pdf =
                                 aria-label={
                                     `Abrir ${referencia.rotulo}`
                                 }
-                                className="absolute z-30 cursor-pointer touch-manipulation rounded border border-blue-300/80 bg-blue-400/20 transition active:bg-blue-400/40 hover:bg-blue-400/30"
+                                className="absolute z-30 cursor-pointer touch-manipulation rounded border-0 bg-transparent p-0 shadow-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500 [-webkit-tap-highlight-color:transparent]"
                                 style={{
                                     left:
                                         `${referencia.left * 100}%`,
@@ -3789,6 +3815,9 @@ const pdf =
                                 erroPassagem && (
                                     <div className="rounded-xl bg-red-50 p-4 text-base text-red-700">
                                         {erroPassagem}
+                                        {BibleService.obterLinkExterno(referenciaSelecionada, traducaoBiblia) && (
+                                            <a href={BibleService.obterLinkExterno(referenciaSelecionada, traducaoBiblia)!} target="_blank" rel="noopener noreferrer" className="mt-3 block rounded-lg bg-white px-3 py-2 text-sm font-semibold text-slate-800 underline">Consultar {traducaoBiblia} na fonte externa</a>
+                                        )}
                                     </div>
                                 )}
 
@@ -3864,7 +3893,7 @@ const pdf =
 
             {!telaCheiaAtiva && (
 
-                <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-white/10 px-3 py-3 sm:px-5">
+                <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-white/10 px-3 pb-4 pt-3 sm:px-5">
 
                     <button
                         type="button"

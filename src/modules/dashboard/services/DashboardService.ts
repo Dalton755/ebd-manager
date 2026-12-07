@@ -1,4 +1,4 @@
-import { supabase } from "@/shared/lib/supabase/client";
+
 
 export type DashboardResumo = {
   alunos: number;
@@ -28,6 +28,10 @@ export type DashboardResumo = {
   ultimaPresenca: string | null;
 
   aulasSemProfessor: number;
+  pendentes: number;
+  aulasComRegistros: number;
+  totalEsperado: number;
+  evolucaoAulas: {id:string;numero:number|null;titulo:string;data:string;classe:string;esperados:number;presencas:number;frequencia:number}[];
 };
 
 export type DashboardTrimestre = {
@@ -158,6 +162,7 @@ type PessoaDashboard = {
   perfil: string;
   ativo: boolean;
   status: string;
+  criado_em?: string;
 };
 
 type ClasseDashboard = {
@@ -174,6 +179,8 @@ type AulaDashboard = {
   titulo: string;
   data: string;
   professor_id: string | null;
+  hora_inicio?: string | null;
+  hora_fim?: string | null;
 };
 
 type MatriculaDashboard = {
@@ -191,10 +198,15 @@ type PresencaDashboard = {
   data: string;
   tipo_registro: string | null;
   criado_em: string;
+  status_validacao?: string;
 };
 
 type BaseDashboard = {
   hoje: string;
+  hora: string;
+  registros: PresencaDashboard[];
+  aulasComRegistros: Set<string>;
+  pendentesPorPessoaAula: Set<string>;
   pessoas: PessoaDashboard[];
   classes: ClasseDashboard[];
   aulas: AulaDashboard[];
@@ -204,23 +216,21 @@ type BaseDashboard = {
   presencasPorPessoaAula: Map<string, PresencaDashboard>;
 };
 
+type Snapshot={hoje:string;hora:string;pessoas:PessoaDashboard[];classes:ClasseDashboard[];trimestres:DashboardTrimestre[];aulas:AulaDashboard[];presencas:PresencaDashboard[]};
+let last: {igreja:string;at:number;promise:Promise<Snapshot>}|null=null;
+function snapshot(igreja:string):Promise<Snapshot>{
+ if(last?.igreja===igreja&&Date.now()-last.at<1500)return last.promise;
+ const promise=fetch("/api/dashboard/overview",{credentials:"same-origin",cache:"no-store"}).then(async r=>{
+  const data=await r.json();if(!r.ok)throw new Error(data.error||"Não foi possível carregar o dashboard.");return data as Snapshot;
+ });
+ last={igreja,at:Date.now(),promise};
+ void promise.catch(()=>{if(last?.promise===promise)last=null;});
+ return promise;
+}
 export class DashboardService {
   // =====================================================
   // HELPERS INTERNOS
   // =====================================================
-
-  private static dataHoje(): string {
-    const agora = new Date();
-    const ano = agora.getFullYear();
-    const mes = String(
-      agora.getMonth() + 1
-    ).padStart(2, "0");
-    const dia = String(
-      agora.getDate()
-    ).padStart(2, "0");
-
-    return `${ano}-${mes}-${dia}`;
-  }
 
   private static chavePessoaTrimestre(
     pessoaId: string,
@@ -277,6 +287,8 @@ export class DashboardService {
     aula: AulaDashboard,
     base: BaseDashboard
   ) {
+    const pessoaAula = DashboardService.chavePessoaAula(pessoa.id,aula.id);
+    if(base.pendentesPorPessoaAula.has(pessoaAula))return false;
     const chave =
       DashboardService
         .chavePessoaTrimestre(
@@ -319,8 +331,10 @@ export class DashboardService {
       return false;
     }
 
+    // Do not infer an absence before this person was registered in D1.
+    if (!base.presencasPorPessoaAula.has(pessoaAula) && pessoa.criado_em && pessoa.criado_em.slice(0,10)>aula.data) return false;
     if (!aula.classe_id) {
-      return true;
+      return false;
     }
 
     return (
@@ -333,186 +347,16 @@ export class DashboardService {
     igrejaId: string,
     trimestreId: string | null = null
   ): Promise<BaseDashboard> {
-    const hoje =
-      DashboardService.dataHoje();
-
-    const [
-      pessoasResult,
-      classesResult,
-    ] =
-      await Promise.all([
-        supabase
-          .schema("ebd")
-          .from("pessoas")
-          .select(`
-            id,
-            nome,
-            classe_id,
-            perfil,
-            ativo,
-            status
-          `)
-          .eq(
-            "igreja_id",
-            igrejaId
-          ),
-
-        supabase
-          .schema("ebd")
-          .from("classes")
-          .select(`
-            id,
-            nome,
-            ativa
-          `)
-          .eq(
-            "igreja_id",
-            igrejaId
-          )
-          .order(
-            "nome"
-          ),
-      ]);
-
-    if (pessoasResult.error) {
-      throw pessoasResult.error;
-    }
-
-    if (classesResult.error) {
-      throw classesResult.error;
-    }
-
-    let aulasQuery =
-      supabase
-        .schema("ebd")
-        .from("aulas")
-        .select(`
-          id,
-          trimestre_id,
-          classe_id,
-          numero,
-          titulo,
-          data,
-          professor_id,
-
-          trimestre:trimestres!aulas_trimestre_id_fkey!inner (
-            igreja_id
-          )
-        `)
-        .eq(
-          "trimestre.igreja_id",
-          igrejaId
-        )
-        .eq(
-          "cancelada",
-          false
-        );
-
-    if (trimestreId) {
-      aulasQuery =
-        aulasQuery.eq(
-          "trimestre_id",
-          trimestreId
-        );
-    }
-
-    const aulasResult =
-      await aulasQuery;
-
-    if (aulasResult.error) {
-      throw aulasResult.error;
-    }
-
-    const pessoas =
-      (pessoasResult.data ?? []) as PessoaDashboard[];
-
-    const classes =
-      (classesResult.data ?? []) as ClasseDashboard[];
-
-    const aulas =
-      (aulasResult.data ?? []) as unknown as AulaDashboard[];
-
-    const idsTrimestres =
-      [
-        ...new Set(
-          aulas.map(
-            (aula) =>
-              aula.trimestre_id
-          )
-        ),
-      ];
-
-    const idsAulas =
-      aulas.map(
-        (aula) =>
-          aula.id
-      );
-
-    let matriculas:
-      MatriculaDashboard[] = [];
-
-    if (idsTrimestres.length > 0) {
-      const matriculasResult =
-        await supabase
-          .schema("ebd")
-          .from("matriculas_classes")
-          .select(`
-            pessoa_id,
-            classe_id,
-            trimestre_id,
-            inicio_em,
-            fim_em
-          `)
-          .eq(
-            "igreja_id",
-            igrejaId
-          )
-          .in(
-            "trimestre_id",
-            idsTrimestres
-          );
-
-      if (matriculasResult.error) {
-        throw matriculasResult.error;
-      }
-
-      matriculas =
-        (matriculasResult.data ?? []) as MatriculaDashboard[];
-    }
-
-    let presencas:
-      PresencaDashboard[] = [];
-
-    if (idsAulas.length > 0) {
-      const presencasResult =
-        await supabase
-          .schema("ebd")
-          .from("presencas")
-          .select(`
-            id,
-            pessoa_id,
-            aula_id,
-            data,
-            tipo_registro,
-            criado_em
-          `)
-          .in(
-            "aula_id",
-            idsAulas
-          )
-          .eq(
-            "status_validacao",
-            "VALIDADO"
-          );
-
-      if (presencasResult.error) {
-        throw presencasResult.error;
-      }
-
-      presencas =
-        (presencasResult.data ?? []) as PresencaDashboard[];
-    }
-
+    const data = await snapshot(igrejaId);
+    const {hoje,hora,pessoas,classes}=data;
+    const aulas=data.aulas.filter(a=>!trimestreId||a.trimestre_id===trimestreId);
+    const ids=new Set(aulas.map(a=>a.id));
+    const registros=data.presencas.filter(r=>r.aula_id&&ids.has(r.aula_id));
+    const presencas=registros.filter(r=>r.status_validacao==="VALIDADO");
+    const aulasComRegistros=new Set(registros.flatMap(r=>r.aula_id?[r.aula_id]:[]));
+    const pendentesPorPessoaAula=new Set(registros.filter(r=>r.status_validacao==="PENDENTE"&&r.pessoa_id&&r.aula_id).map(r=>this.chavePessoaAula(r.pessoa_id!,r.aula_id!)));
+    // Historical enrollment has not been recovered; use the current roster, explicitly marked as provisional.
+    const matriculas:MatriculaDashboard[]=[];
     const matriculasPorPessoaTrimestre =
       new Map<
         string,
@@ -619,6 +463,10 @@ export class DashboardService {
 
     return {
       hoje,
+      hora,
+      registros,
+      aulasComRegistros,
+      pendentesPorPessoaAula,
       pessoas,
       classes,
       aulas,
@@ -634,7 +482,7 @@ export class DashboardService {
   ) {
     return base.aulas.filter(
       (aula) =>
-        aula.data < base.hoje
+        base.aulasComRegistros.has(aula.id) && (aula.data < base.hoje || (aula.data === base.hoje && !!aula.hora_fim && aula.hora_fim.slice(0,5) < base.hora))
     );
   }
 
@@ -963,6 +811,10 @@ export class DashboardService {
         null,
 
       aulasSemProfessor,
+      pendentes:base.registros.filter(r=>r.status_validacao==="PENDENTE").length,
+      aulasComRegistros:realizadas.length,
+      totalEsperado,
+      evolucaoAulas:realizadas.map(a=>{const elegiveis=alunosAtuais.filter(p=>this.pessoaPertenceAula(p,a,base));const presencas=elegiveis.filter(p=>this.presencaValidaParaAula(p,a,base)).length;return {id:a.id,numero:a.numero,titulo:a.titulo,data:a.data,classe:base.classes.find(c=>c.id===a.classe_id)?.nome??"Classe",esperados:elegiveis.length,presencas,frequencia:elegiveis.length?Math.round(presencas/elegiveis.length*100):0};}).sort((a,b)=>a.data.localeCompare(b.data)||(a.numero??0)-(b.numero??0)),
     };
   }
 
@@ -973,44 +825,7 @@ export class DashboardService {
   static async listarTrimestres(
     igrejaId: string
   ): Promise<DashboardTrimestre[]> {
-    const {
-      data,
-      error,
-    } =
-      await supabase
-        .schema("ebd")
-        .from("trimestres")
-        .select(`
-          id,
-          numero,
-          ano,
-          tema,
-          ativo
-        `)
-        .eq(
-          "igreja_id",
-          igrejaId
-        )
-        .order(
-          "ano",
-          {
-            ascending: false,
-          }
-        )
-        .order(
-          "numero",
-          {
-            ascending: false,
-          }
-        );
-
-    if (error) {
-      throw error;
-    }
-
-    return (
-      data ?? []
-    ) as DashboardTrimestre[];
+    return (await snapshot(igrejaId)).trimestres;
   }
 
   // =====================================================
@@ -1351,6 +1166,7 @@ export class DashboardService {
             );
 
 
+        if (resumoAnterior.totalEsperado > 0 && totalEsperado > 0) {
         trimestreAnterior = {
           id:
             anterior.id,
@@ -1525,6 +1341,7 @@ export class DashboardService {
                 );
               }
             );
+        }
       }
     }
 
@@ -1578,7 +1395,7 @@ export class DashboardService {
             a.numero - b.numero
         );
 
-    return Promise.all(
+    const resultados = await Promise.all(
       ordemCronologica.map(
         async (trimestre) => {
           const resumo =
@@ -1588,6 +1405,7 @@ export class DashboardService {
                 trimestre.id
               );
 
+          if (!resumo.totalEsperado) return null;
           return {
             id:
               trimestre.id,
@@ -1610,6 +1428,7 @@ export class DashboardService {
         }
       )
     );
+    return resultados.filter((item): item is DashboardEvolucaoTrimestre => item !== null);
   }
 
   // =====================================================
@@ -1806,7 +1625,7 @@ export class DashboardService {
             classe.nome,
 
           alunos:
-            desempenho.size,
+            base.pessoas.filter(p=>this.alunoAtualValido(p)&&p.classe_id===classe.id).length,
 
           aulasRealizadas:
             aulasClasse.length,
@@ -1832,123 +1651,9 @@ export class DashboardService {
   static async listarAlunosDashboard(
     igrejaId: string
   ): Promise<DashboardAlunoOpcao[]> {
-    const {
-      data: alunos,
-      error: alunosError,
-    } =
-      await supabase
-        .schema("ebd")
-        .from("pessoas")
-        .select(`
-          id,
-          nome,
-          classe_id
-        `)
-        .eq(
-          "igreja_id",
-          igrejaId
-        )
-        .eq(
-          "ativo",
-          true
-        )
-        .eq(
-          "status",
-          "ATIVO"
-        )
-        .eq(
-          "perfil",
-          "ALUNO"
-        )
-        .order(
-          "nome"
-        );
-
-    if (alunosError) {
-      throw alunosError;
-    }
-
-    const idsClasses =
-      [
-        ...new Set(
-          (alunos ?? [])
-            .map(
-              (aluno) =>
-                aluno.classe_id
-            )
-            .filter(
-              (
-                id
-              ): id is string =>
-                !!id
-            )
-        ),
-      ];
-
-    let classesMap =
-      new Map<
-        string,
-        string
-      >();
-
-    if (idsClasses.length > 0) {
-      const {
-        data: classes,
-        error: classesError,
-      } =
-        await supabase
-          .schema("ebd")
-          .from("classes")
-          .select(`
-            id,
-            nome
-          `)
-          .eq(
-            "igreja_id",
-            igrejaId
-          )
-          .in(
-            "id",
-            idsClasses
-          );
-
-      if (classesError) {
-        throw classesError;
-      }
-
-      classesMap =
-        new Map(
-          (classes ?? []).map(
-            (classe) => [
-              classe.id,
-              classe.nome,
-            ]
-          )
-        );
-    }
-
-    return (
-      alunos ?? []
-    ).map(
-      (aluno) => ({
-        id:
-          aluno.id,
-
-        nome:
-          aluno.nome,
-
-        classeId:
-          aluno.classe_id,
-
-        classeNome:
-          aluno.classe_id
-            ? classesMap.get(
-              aluno.classe_id
-            ) ??
-            "Classe não identificada"
-            : "Sem classe",
-      })
-    );
+    const data=await snapshot(igrejaId);
+    const classes=new Map(data.classes.map(c=>[c.id,c.nome]));
+    return data.pessoas.filter(p=>this.alunoAtualValido(p)).sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR")).map(p=>({id:p.id,nome:p.nome,classeId:p.classe_id,classeNome:p.classe_id?classes.get(p.classe_id)??"Classe não identificada":"Sem classe"}));
   }
 
   // =====================================================

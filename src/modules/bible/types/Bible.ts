@@ -37,4 +37,5 @@ export type PassagemBiblica = {
     versiculoInicial: number;
     versiculoFinal: number;
     versiculos: VersiculoBiblia[];
+    fumsToken?: string;
 };

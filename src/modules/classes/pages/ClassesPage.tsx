@@ -36,11 +36,7 @@ export function ClassesPage() {
             "GERENCIAR_CLASSES"
         );
 
-    const mostrarCodigoAcesso =
-        pessoa?.perfil === "ADMIN" ||
-        pessoa?.perfil === "SUPERINTENDENTE" ||
-        pessoa?.perfil === "SECRETARIO" ||
-        pessoa?.perfil === "PROFESSOR";
+    const mostrarCodigoAcesso = false;
 
     const listarClasses = useCallback(() => {
 
@@ -225,7 +221,7 @@ export function ClassesPage() {
                             mostrarCodigoAcesso={mostrarCodigoAcesso}
                             onEditar={abrirEdicao}
                             onInativar={abrirInativacao}
-                            onGerenciarAlunos={gerenciarAlunos}
+                            onGerenciarAlunos={podeGerenciar ? gerenciarAlunos : undefined}
                         />
                     )}
 

@@ -442,7 +442,7 @@ export function LoginPage() {
                         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
 
                         <p>
-                            Aluno novo entra com Google e depois informa apenas o número da classe. Não precisa criar senha nem confirmar e-mail.
+                            Aluno novo entra com Google, seleciona sua igreja e solicita autorização ao administrador. Não precisa criar senha nem informar código da classe.
                         </p>
 
                     </div>

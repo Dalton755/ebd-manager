@@ -81,8 +81,7 @@ export function PeoplePage() {
       versao:
         1,
 
-      habilitado:
-        podeGerenciarPessoas,
+      habilitado: false,
     });
 
   const carregarPessoasCallback =
@@ -235,7 +234,7 @@ export function PeoplePage() {
   ) {
 
     const linkApp =
-      `https://ebd-manager-seven.vercel.app/login?igreja_id=${info.igreja_id}`;
+      `${window.location.origin}/login`;
 
     return [
       `Olá, ${info.nome}!`,
@@ -243,14 +242,14 @@ export function PeoplePage() {
       "Seu acesso ao EBD Manager foi criado com sucesso.",
       "",
       `E-mail: ${info.email}`,
-      "Senha provisória: ebdadve@2026",
+      "Entre com sua conta Google.",
       "",
       "Acesse o EBD Manager pelo link abaixo:",
       linkApp,
       "",
-      "No primeiro acesso, o sistema solicitará que você crie uma nova senha.",
+      "Selecione sua igreja e solicite autorização.",
       "",
-      "Depois disso, entre normalmente utilizando seu e-mail e a nova senha.",
+      "Após aprovação, entre normalmente com Google."
     ].join("\n");
   }
 
@@ -1052,7 +1051,7 @@ export function PeoplePage() {
 
         <PageHeader
           title="Pessoas"
-          subtitle="Cadastre e gerencie alunos, professores e colaboradores"
+          subtitle="Gerencie alunos, professores e colaboradores autorizados"
           icon={Users}
         />
 
@@ -1062,13 +1061,13 @@ export function PeoplePage() {
           <button
             type="button"
             data-tour="pessoas-nova"
-            onClick={abrirNovaPessoa}
+            onClick={() => window.location.assign("/administracao/aprovacoes")}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"
           >
 
             <UserPlus size={18} />
 
-            Nova pessoa
+            Autorizações
 
           </button>
 

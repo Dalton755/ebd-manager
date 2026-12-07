@@ -12,7 +12,7 @@ export const peopleSchema = z.object({
     .string()
     .transform((v) => v.replace(/\D/g, ""))
     .refine(
-      (v) => v.length === 10 || v.length === 11,
+      (v) => v.length === 0 || v.length === 10 || v.length === 11,
       "Telefone inválido."
     ),
 });

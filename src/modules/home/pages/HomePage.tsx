@@ -91,6 +91,8 @@ export function HomePage() {
     const [loading, setLoading] =
         useState(true);
 
+    const [motivoPortal, setMotivoPortal] = useState<string|null>(null);
+
     const [erro, setErro] =
         useState("");
 
@@ -125,71 +127,11 @@ export function HomePage() {
                 setLoading(true);
                 setErro("");
 
-                let aula = null;
-
-
-                if (
-                    pessoa.perfil === "ALUNO"
-                ) {
-
-                    /*
-                     * Aluno sem classe não pode receber
-                     * aula de outra classe da igreja.
-                     */
-                    if (pessoa.classe_id) {
-
-                        aula =
-                            await HomeService
-                                .buscarProximaAula(
-                                    pessoa.classe_id
-                                );
-
-                    }
-
-                } else {
-
-                    aula =
-                        await HomeService
-                            .buscarProximaAula();
-
-                }
-
-                setProximaAula(aula);
-
-                if (
-                    pessoa.perfil === "ALUNO" ||
-                    pessoa.perfil === "PROFESSOR"
-                ) {
-
-                    const dadosFrequencia =
-                        await HomeService
-                            .buscarFrequenciaAluno(
-                                pessoa.id,
-
-                                pessoa.perfil === "ALUNO"
-                                    ? pessoa.classe_id ?? null
-                                    : undefined
-                            );
-
-                    setFrequencia(
-                        dadosFrequencia
-                    );
-                }
-
-                if (
-                    pessoa.perfil === "PROFESSOR"
-                ) {
-
-                    const dadosEscala =
-                        await HomeService
-                            .buscarEscalaProfessor(
-                                pessoa.id
-                            );
-
-                    setEscala(
-                        dadosEscala
-                    );
-                }
+                const portal = await HomeService.buscarPortal();
+                setProximaAula(portal.proximaAula);
+                setFrequencia(pessoa.perfil === "ALUNO" || pessoa.perfil === "PROFESSOR" ? portal.frequencia : null);
+                setEscala(portal.escala);
+                setMotivoPortal(portal.motivo);
 
             } catch (error) {
 
@@ -211,6 +153,8 @@ export function HomePage() {
     }, [
         pessoa?.id,
         pessoa?.perfil,
+        pessoa?.classe_id,
+        pessoa?.igreja_id,
     ]);
 
     if (loading) {
@@ -480,7 +424,7 @@ export function HomePage() {
                         </p>
 
                         <p className="mt-1 text-xs leading-5 text-slate-500">
-                            Quando houver uma aula programada ela aparecerá aqui.
+                            {motivoPortal === "sem_classe" ? "Seu cadastro ainda não possui uma classe ativa. Procure a administração." : motivoPortal === "sem_trimestre" ? "A administração ainda não ativou um trimestre." : "Quando houver uma aula programada ela aparecerá aqui."}
                         </p>
 
                     </div>

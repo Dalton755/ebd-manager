@@ -2,9 +2,35 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "ebd-manager",
   "compatibility_date": "2026-10-25",
+  "main": "worker/d1-preview.mjs",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "single-page-application",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/api/*",
+      "/api"
+    ]
   },
-  "previews": {}
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ebd-manager-db-prod",
+      "database_id": "92febf29-fa26-481f-8826-74ef79f3042c",
+      "migrations_dir": "d1/migrations"
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "* * * * *"
+    ]
+  },
+  "previews": {},
+  "workers_dev": true,
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "ebd-manager-media-prod"
+    }
+  ]
 }

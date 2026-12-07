@@ -1,116 +1,13 @@
-import { supabase } from "@/shared/lib/supabase/client";
-
-export type Notificacao = {
-    id: string;
-    pessoa_id: string;
-    tipo: string;
-    titulo: string;
-    mensagem: string;
-    aula_id: string | null;
-    lida: boolean;
-    created_at: string;
+export type Notificacao = {id:string;pessoa_id:string;tipo:string;titulo:string;mensagem:string;aula_id:string|null;url:string;lida:boolean;created_at:string};
+export type Inbox = {items:Notificacao[];nao_lidas:number};
+async function call<T>(path="",body?:object):Promise<T>{
+ const r=await fetch("/api/notifications"+path,{method:body?"POST":"GET",credentials:"same-origin",cache:"no-store",...(body?{headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});
+ const data=await r.json();if(!r.ok)throw new Error(data.error||"Não foi possível carregar notificações.");return data as T;
+}
+export const NotificationRepository={
+ buscarInbox:()=>call<Inbox>(),
+ async listarPorPessoa(_pessoaId:string){return (await this.buscarInbox()).items;},
+ async contarNaoLidas(_pessoaId:string){return (await this.buscarInbox()).nao_lidas;},
+ async marcarComoLida(id:string){await call("/read",{id});},
+ async marcarTodasComoLidas(){await call("/read",{all:true});},
 };
-
-export const NotificationRepository = {
-
-    async listarPorPessoa(
-        pessoaId: string
-    ): Promise<Notificacao[]> {
-
-        const { data, error } =
-            await supabase
-                .schema("ebd")
-                .from("notificacoes")
-                .select("*")
-                .eq("pessoa_id", pessoaId)
-                .order("created_at", {
-                    ascending: false,
-                });
-
-        if (error) {
-            throw error;
-        }
-
-        return data ?? [];
-    },
-
-    async contarNaoLidas(
-        pessoaId: string
-    ): Promise<number> {
-
-        const { count, error } =
-            await supabase
-                .schema("ebd")
-                .from("notificacoes")
-                .select("*", {
-                    count: "exact",
-                    head: true,
-                })
-                .eq("pessoa_id", pessoaId)
-                .eq("lida", false);
-
-        if (error) {
-            throw error;
-        }
-
-        return count ?? 0;
-    },
-
-    async marcarComoLida(
-        notificacaoId: string
-    ): Promise<void> {
-
-        const { error } =
-            await supabase
-                .schema("ebd")
-                .from("notificacoes")
-                .update({
-                    lida: true,
-                })
-                .eq("id", notificacaoId);
-
-        if (error) {
-            throw error;
-        }
-    },
-
-    async criar(
-        notificacao: {
-            pessoa_id: string;
-            tipo: string;
-            titulo: string;
-            mensagem: string;
-            aula_id?: string | null;
-        }
-    ): Promise<void> {
-
-        const { error } =
-            await supabase
-                .schema("ebd")
-                .from("notificacoes")
-                .insert({
-                    pessoa_id:
-                        notificacao.pessoa_id,
-
-                    tipo:
-                        notificacao.tipo,
-
-                    titulo:
-                        notificacao.titulo,
-
-                    mensagem:
-                        notificacao.mensagem,
-
-                    aula_id:
-                        notificacao.aula_id ?? null,
-
-                    lida: false,
-                });
-
-        if (error) {
-            throw error;
-        }
-    },
-
-};
-
