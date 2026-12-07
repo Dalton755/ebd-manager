@@ -1,0 +1,29 @@
+name: Recovery verification
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "worker/recovery-import.mjs"
+      - "worker/d1-preview.mjs"
+      - "tests/recovery-import*.test.mjs"
+      - ".github/workflows/recovery-verification.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  recovery-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check Worker JavaScript
+        run: |
+          node --check worker/d1-preview.mjs
+          node --check worker/recovery-import.mjs
+      - name: Test D1 and R2 migration
+        run: node --test tests/recovery-import.test.mjs tests/recovery-import.integration.test.mjs
