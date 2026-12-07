@@ -94,9 +94,8 @@ function statement(db,table,row,existing=false,allowed=null){
 async function importRows(env,bundle,plan){
  const {source,target,schemas}=bundle,{ids}=plan;
  const queue=[];
- // Preserve the production church ID and copy its configured preview details.
- const church={...source.igrejas[0],id:plan.targetChurch.id};
- queue.push(statement(env.DB,"igrejas",church,true,schemas.igrejas));
+ // The production church already exists. Do not replace its name, logo, settings or status.
+ // Only map preview foreign keys to the existing production church ID.
  for(const table of tables.slice(1)){
   for(const row of source[table]){
    const r=copyRecord(table,row,ids);
@@ -116,6 +115,23 @@ async function importRows(env,bundle,plan){
   }
  }
  const commands=queue.filter(Boolean);
+ // D1 batch is transactional. Before any write, verify that duplicate IDs
+ // refer to the same logical entities, not unrelated production rows.
+ for(const table of tables.slice(1)){
+   const sourceRows=source[table],targetRows=target[table];
+   if(table==="usuarios"||table==="pessoas")continue;
+   const existing=new Map(targetRows.map(row=>[row.id,row]));
+   for(const row of sourceRows){
+     const stored=existing.get(row.id);
+     if(!stored)continue;
+     const incoming=copyRecord(table,row,ids);
+     for(const field of ["igreja_id","trimestre_id","classe_id","aula_id","pessoa_id"]){
+       if(field in incoming && field in stored &&
+         String(incoming[field]??"")!==String(stored[field]??""))
+         throw new Error("conflito_de_referencia_"+table+"_"+field);
+     }
+   }
+ }
  if(commands.length)await env.DB.batch(commands);
  const post={};
  for(const table of tables)post[table]=(await env.DB.prepare("SELECT COUNT(*) AS n FROM "+sqlIdent(table)).first())?.n??0;
@@ -149,7 +165,11 @@ async function importMedia(env){
    httpMetadata:from.httpMetadata,customMetadata:from.customMetadata,
    onlyIf:new Headers({"If-None-Match":"*"})
   });
-  if(!saved)throw new Error("arquivo_criado_em_outra_requisicao_"+item.key);
+  if(!saved){
+   const concurrent=await env.MEDIA.head(item.key);
+   if(concurrent?.size===item.size){already++;continue;}
+   throw new Error("arquivo_criado_em_outra_requisicao_"+item.key);
+  }
   const after=await env.MEDIA.head(item.key);
   if(!after||after.size!==item.size)throw new Error("falha_verificacao_arquivo_"+item.key);
   copied++;
@@ -168,7 +188,7 @@ export async function recoveryImport(request,env){
   const bundle=await load(env),plan=reconcile(bundle,user.email);
   if(request.method==="GET"){
    const sourceMedia=await mediaList(env.SOURCE_MEDIA),targetMedia=await mediaList(env.MEDIA);
-   return json({ready:true,mode:"preflight",church:{source:plan.sourceChurch.nome,target:plan.targetChurch.nome,ids_match:plan.sourceChurch.id===plan.targetChurch.id},counts:plan.summary,media:{source:sourceMedia.length,target:targetMedia.length},owner_identity_preserved:true});
+   return json({ready:true,mode:"preflight",church:{source:plan.sourceChurch.nome,target:plan.targetChurch.nome,ids_match:plan.sourceChurch.id===plan.targetChurch.id,production_settings_preserved:true},counts:plan.summary,media:{source:sourceMedia.length,target:targetMedia.length},owner_identity_preserved:true});
   }
   const origin=new URL(request.url).origin;
   if(origin!=="https://ebd.nethanel.com.br"||request.headers.get("Origin")!==origin||request.headers.get("X-Recovery-Action")!=="restore-preview-data")return json({error:"origem_invalida"},403);
