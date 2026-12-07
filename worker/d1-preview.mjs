@@ -18,6 +18,26 @@ const json = (data, status = 200) => Response.json(data, {
   status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
 });
 
+async function recoveryReport(request,env){
+  if(request.method!=="GET")return json({error:"method_not_allowed"},405);
+  try {
+    const user=await getSession(request,env);
+    const owner=String(env.PLATFORM_OWNER_EMAIL||"").trim().toLowerCase();
+    if(!user||!owner||String(user.email).toLowerCase()!==owner)return json({error:"forbidden"},403);
+    if(!env.SOURCE_DB||!env.SOURCE_MEDIA||!env.MEDIA)return json({error:"missing_bindings"},503);
+    const tables=["igrejas","congregacoes","classes","usuarios","pessoas","classe_alunos","trimestres","trimestres_classes","aulas","apresentacoes_aula","configuracoes_checkin","presencas"];
+    const counts=[];
+    for(const table of tables){
+      const source=await env.SOURCE_DB.prepare("SELECT COUNT(*) AS n FROM "+table).first();
+      const target=await env.DB.prepare("SELECT COUNT(*) AS n FROM "+table).first();
+      counts.push({table,source:source.n,target:target.n});
+    }
+    const media=async bucket=>{let count=0,cursor;do{const page=await bucket.list({limit:1000,...(cursor?{cursor}:{})});count+=page.objects.length;cursor=page.truncated?page.cursor:undefined;}while(cursor);return count;};
+    const sourceOwner=await env.SOURCE_DB.prepare("SELECT id FROM usuarios WHERE email=? COLLATE NOCASE").bind(user.email).first();
+    return json({mode:"read_only",counts,media:{source:await media(env.SOURCE_MEDIA),target:await media(env.MEDIA)},owner_exists_in_source:!!sourceOwner});
+  }catch(e){console.error("recovery report",e?.name);return json({error:"report_failed"},500);}
+}
+
 async function pushSetup(request,env){
  const headers={"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"};
  const html=(body,status=200)=>new Response(body,{status,headers});
@@ -54,6 +74,7 @@ export default {
         return json({ environment: "production", revision: "d1-production-v1", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: false, migration_complete: false }, 503);
       }
     }
+    if (pathname === "/api/recovery/report") return recoveryReport(request,env);
     if (pathname === "/api/contributions" || pathname.startsWith("/api/contributions/")) return contributionsApi(request,env);
     if (pathname === "/api/push/setup") return pushSetup(request,env);
     if (pathname.startsWith("/api/push/")) return pushApi(request,env);
