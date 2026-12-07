@@ -1,5 +1,6 @@
 // Atomic deduplication: the inbox ID is deterministic per recipient and event.
 import {getSession} from './auth-preview.mjs';
+import {ensureNotificationSchema} from "./notification-migrations.mjs";
 const rules=[
  ["LEMBRETE_AULA_24H",-1440,"ALUNO","Próxima aula","Sua próxima aula será amanhã.","/minhas-aulas"],
  ["INICIO_AULA",-30,"ALUNO","Sua aula começa em breve","Confira a programação da sua classe.","/minhas-aulas"],
@@ -42,6 +43,7 @@ export async function reminderSettings(req,env){
  try{
  const u=await getSession(req,env);if(!u)return json({error:"Sessão inválida"},401);
  const p=await env.DB.prepare("SELECT p.igreja_id FROM pessoas p JOIN igrejas i ON i.id=p.igreja_id WHERE p.user_id=? AND p.perfil='ADMIN' AND p.ativo=1 AND p.status='ATIVO' AND i.ativa=1").bind(u.id).first();if(!p)return json({error:"Acesso restrito"},403);
+ await ensureNotificationSchema(env);
  if(req.method==="GET"){const {results}=await env.DB.prepare("SELECT * FROM notificacoes_configuracoes WHERE igreja_id=?").bind(p.igreja_id).all();return json({items:rules.map(([tipo,offset,,titulo,mensagem])=>({tipo,ativo:1,antecedencia_minutos:Math.abs(offset),titulo,mensagem,...results.find(x=>x.tipo===tipo),fixo:tipo==="CHECKIN_ABERTO"}))});}
  if(req.method!=="POST"||req.headers.get("Origin")!==new URL(req.url).origin)return json({error:"Operação inválida"},403);
  const b=await req.json();if(!rules.some(x=>x[0]===b.tipo))return json({error:"Tipo inválido"},400);
