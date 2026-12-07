@@ -18,6 +18,64 @@ const json = (data, status = 200) => Response.json(data, {
   status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
 });
 
+async function recoverPreview(request,env){
+  const headers={"Cache-Control":"no-store","Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
+  const user=await getSession(request,env);
+  const owner=String(env.PLATFORM_OWNER_EMAIL||"").trim().toLowerCase();
+  if(!user||!owner||String(user.email).toLowerCase()!==owner)return json({error:"forbidden"},403);
+  if(request.method==="GET")return new Response('<meta name="viewport" content="width=device-width"><h1>Recuperar dados da ADVE</h1><p>Importar registros e arquivos do Preview sem alterar pagamentos.</p><form method="post"><button name="confirm" value="recover">Executar recuperação</button></form>',{headers});
+  if(request.method!=="POST"||request.headers.get("Origin")!==new URL(request.url).origin)return json({error:"invalid_request"},403);
+  if((await request.formData()).get("confirm")!=="recover")return json({error:"confirmation_required"},400);
+  try{
+    const source=env.SOURCE_DB,target=env.DB;
+    const church="b14cd992-26c0-43ed-83c9-14c8ad000001";
+    const rows=async(db,t)=>(await db.prepare("SELECT * FROM "+t).all()).results;
+    const tables=["igrejas","congregacoes","classes","usuarios","pessoas","classe_alunos","trimestres","trimestres_classes","aulas","apresentacoes_aula","configuracoes_checkin","presencas"];
+    const data={},dest={},statements=[],counts={};
+    for(const t of tables){data[t]=await rows(source,t);dest[t]=await rows(target,t);counts[t]=0;}
+    if(data.igrejas.length!==1||data.igrejas[0].id!==church||!dest.igrejas.some(x=>x.id===church))throw Error("church_mismatch");
+    const uid=new Map(),pid=new Map();
+    const insert=async(t,row)=>{
+      const cols=(await target.prepare("PRAGMA table_info("+t+")").all()).results.map(x=>x.name);
+      const keys=Object.keys(row).filter(k=>cols.includes(k));
+      if(!keys.includes("id"))throw Error("missing_id");
+      statements.push(target.prepare("INSERT INTO "+t+" ("+keys.join(",")+") VALUES ("+keys.map(()=>"?").join(",")+")").bind(...keys.map(k=>row[k])));
+      counts[t]++;
+    };
+    const same=(a,b)=>String(a||"").toLowerCase()===String(b||"").toLowerCase();
+    for(const u of data.usuarios){
+      const matches=dest.usuarios.filter(x=>x.google_id===u.google_id||same(x.email,u.email)||x.id===u.id);
+      if(matches.length){if(matches.length!==1||matches[0].google_id!==u.google_id||!same(matches[0].email,u.email))throw Error("user_conflict");uid.set(u.id,matches[0].id);}
+      else{uid.set(u.id,u.id);await insert("usuarios",u);}
+    }
+    for(const t of ["congregacoes","classes"])for(const row of data[t]){if(row.igreja_id!==church)throw Error("church_scope");if(!dest[t].some(x=>x.id===row.id))await insert(t,row);}
+    for(const p of data.pessoas){
+      if(p.igreja_id!==church&&p.igreja_id!==null)throw Error("church_scope");
+      const mapped=p.user_id?uid.get(p.user_id):null;
+      if(p.user_id&&!mapped)throw Error("missing_user");
+      const matches=dest.pessoas.filter(x=>x.id===p.id||same(x.email,p.email)||(mapped&&x.user_id===mapped));
+      if(matches.length){const x=matches[0];if(matches.length!==1||!same(x.email,p.email)||x.user_id!==mapped||x.igreja_id!==p.igreja_id)throw Error("person_conflict");pid.set(p.id,x.id);}
+      else{pid.set(p.id,p.id);await insert("pessoas",{...p,user_id:mapped});}
+    }
+    const personFields=["pessoa_id","professor_id","cancelada_por","enviado_por","publicada_por","registrado_por","validado_por"];
+    for(const t of ["classe_alunos","trimestres","trimestres_classes","aulas","apresentacoes_aula","configuracoes_checkin","presencas"])for(const original of data[t]){
+      const row={...original};
+      if("igreja_id" in row&&row.igreja_id!==church)throw Error("church_scope");
+      for(const k of personFields)if(row[k]){if(!pid.has(row[k]))throw Error("missing_person");row[k]=pid.get(row[k]);}
+      const existing=dest[t].find(x=>x.id===row.id);
+      if(existing){if(Object.keys(row).some(k=>k in existing&&existing[k]!==row[k]))throw Error("record_conflict_"+t);continue;}
+      await insert(t,row);
+    }
+    let copied=0,skipped=0,cursor;
+    do{const page=await env.SOURCE_MEDIA.list({limit:100,...(cursor?{cursor}:{})});
+      for(const item of page.objects){const existing=await env.MEDIA.head(item.key);if(existing){if(existing.size!==item.size||existing.etag!==item.etag)throw Error("media_conflict");skipped++;continue;}const obj=await env.SOURCE_MEDIA.get(item.key);if(!obj)throw Error("media_missing");await env.MEDIA.put(item.key,obj.body,{httpMetadata:obj.httpMetadata,customMetadata:obj.customMetadata,onlyIf:{etagDoesNotMatch:"*"}});const check=await env.MEDIA.head(item.key);if(!check||check.size!==item.size||check.etag!==item.etag)throw Error("media_verification");copied++;}
+      cursor=page.truncated?page.cursor:undefined;
+    }while(cursor);
+    if(statements.length)await target.batch(statements);
+    return json({ok:true,inserted:counts,media:{copied,skipped},preserved_existing_church_and_users:true});
+  }catch(e){console.error("recovery",e?.message);return json({error:"recovery_failed",detail:String(e?.message||"").match(/^(church_mismatch|church_scope|user_conflict|person_conflict|missing_user|missing_person|missing_id|record_conflict_[a-z_]+|media_conflict|media_missing|media_verification)$/)?.[0]||"database_or_storage_error"},409);}
+}
+
 async function recoveryReport(request,env){
   if(request.method!=="GET")return json({error:"method_not_allowed"},405);
   try {
@@ -74,6 +132,7 @@ export default {
         return json({ environment: "production", revision: "d1-production-v1", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: false, migration_complete: false }, 503);
       }
     }
+    if (pathname === "/api/recovery/run") return recoverPreview(request,env);
     if (pathname === "/api/recovery/report") return recoveryReport(request,env);
     if (pathname === "/api/contributions" || pathname.startsWith("/api/contributions/")) return contributionsApi(request,env);
     if (pathname === "/api/push/setup") return pushSetup(request,env);
