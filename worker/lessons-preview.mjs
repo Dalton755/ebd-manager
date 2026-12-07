@@ -2,7 +2,7 @@ import {notifyLesson} from "./notifications-preview.mjs";
 import {getSession} from "./auth-preview.mjs";
 const reply=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const err=(error,status)=>reply({error},status);
-const valid=s=>typeof s==="string"&&/^[0-9a-f-]{36}$/i.test(s);
+const valid=s=>typeof s==="string"&&/^(?:[0-9a-f-]{36}|[0-9a-f]{32})$/i.test(s);
 const trimView=r=>({...r,ativo:r.ativo===1});
 const lessonView=r=>{const {professor_nome,classe_nome,...a}=r;return {...a,cancelada:r.cancelada===1,professor:r.professor_id&&professor_nome?{id:r.professor_id,nome:professor_nome}:null,classe:r.classe_id&&classe_nome?{id:r.classe_id,nome:classe_nome}:null};};
 const lessonSelect="SELECT a.*,p.nome AS professor_nome,c.nome AS classe_nome FROM aulas a JOIN trimestres t ON t.id=a.trimestre_id JOIN classes c ON c.id=a.classe_id AND c.igreja_id=t.igreja_id LEFT JOIN pessoas p ON p.id=a.professor_id AND p.igreja_id=t.igreja_id ";
