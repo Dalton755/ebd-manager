@@ -52,7 +52,13 @@ export async function auth(req,env) {
     const code=url.searchParams.get("code");
     if(!code || url.searchParams.has("error")) return fail("google_login_cancelled");
     const exchange=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({code,client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,redirect_uri:CALLBACK,grant_type:"authorization_code",code_verifier:verifier})});
-    if(!exchange.ok) return fail("google_token_exchange_failed",502);
+    if(!exchange.ok) {
+      const detail=await exchange.json().catch(()=>({}));
+      const allowed=["invalid_client","invalid_grant","invalid_request","unauthorized_client","redirect_uri_mismatch","unsupported_grant_type","access_denied","temporarily_unavailable"];
+      const reason=allowed.includes(detail?.error)?detail.error:"unknown";
+      console.warn("Google OAuth token exchange failed",{status:exchange.status,reason});
+      return json({error:"google_token_exchange_failed",reason,provider_status:exchange.status},502,{"Set-Cookie":cookie(OAUTH,"",0)});
+    }
     const tokens=await exchange.json();
     if(typeof tokens.access_token!=="string") return fail("google_token_missing",502);
     const info=await fetch("https://openidconnect.googleapis.com/v1/userinfo",{headers:{Authorization:"Bearer "+tokens.access_token}});
