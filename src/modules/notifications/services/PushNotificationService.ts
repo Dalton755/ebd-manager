@@ -11,8 +11,13 @@ export const PushNotificationService={
  supported,
  async registrarDispositivo(_pessoaId:string):Promise<boolean>{
   if(!supported())throw new Error("Este navegador não oferece suporte a avisos Push.");
-  const permission=await Notification.requestPermission();if(permission!=="granted")throw new Error("Permissão de notificações não concedida.");
-  const config=await call<{configured:boolean;publicKey:string|null}>("config");if(!config.publicKey)throw new Error("Avisos ainda não configurados.");
+  // Antes de pedir permissão no Android, verificar se o Worker possui
+  // a chave VAPID necessária para concluir a inscrição.
+  const config=await call<{configured:boolean;publicKey:string|null}>("config");
+  if(!config.configured||!config.publicKey)
+   throw new Error("Avisos indisponíveis no servidor: configure PUSH_VAPID_JWK no Worker de produção.");
+  const permission=await Notification.requestPermission();
+  if(permission!=="granted")throw new Error("Permissão de notificações não concedida.");
   const reg=await registration(),key=keyBytes(config.publicKey);
   let sub=await reg.pushManager.getSubscription();
   if(sub){const old=sub.options.applicationServerKey;if(!old||String(new Uint8Array(old))!==String(new Uint8Array(key))){await sub.unsubscribe();sub=null;}}
