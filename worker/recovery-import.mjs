@@ -8,14 +8,13 @@ const sqlIdent=s=>'"'+s.replace(/"/g,'""')+'"';
 const read=async(db,table)=>(await db.prepare("SELECT * FROM "+sqlIdent(table)).all()).results||[];
 const columns=async(db,table)=>(await db.prepare("PRAGMA table_info("+sqlIdent(table)+")").all()).results.map(row=>row.name);
 const byEmail=(rows,email)=>rows.find(row=>identity(row.email)===identity(email));
-const keyOf=(row)=>row?.id??null;
 const change=(obj,key,map)=>{
  if(obj[key]!=null){
   if(!map.has(obj[key]))throw new Error("Referencia ausente: "+key+" da tabela "+(obj.__table||""));
   obj[key]=map.get(obj[key]);
  }
 };
-const copyRecord=(table,row,ids)=>{
+export const copyRecord=(table,row,ids)=>{
  const out={...row,__table:table};
  if(table!=="igrejas"&&Object.hasOwn(out,"igreja_id"))change(out,"igreja_id",ids.igrejas);
  if(table==="pessoas"){change(out,"user_id",ids.usuarios);}
@@ -38,7 +37,7 @@ async function load(env){
  }
  return {source,target,schemas};
 }
-function reconcile(bundle,ownerEmail){
+export function reconcile(bundle,ownerEmail){
  const {source,target}=bundle;
  if(source.igrejas.length!==1||target.igrejas.length!==1)throw new Error("restauracao_exige_uma_igreja_em_cada_banco");
  const fromChurch=source.igrejas[0],toChurch=target.igrejas[0];
@@ -56,7 +55,8 @@ function reconcile(bundle,ownerEmail){
   ids.usuarios.set(u.id,match?.id||u.id);
  }
  for(const p of source.pessoas){
-  const match=byEmail(target.pessoas,p.email);
+  const match=byEmail(target.pessoas,p.email)||
+    (p.user_id?target.pessoas.find(v=>v.user_id===ids.usuarios.get(p.user_id)):null);
   const targetSameId=target.pessoas.find(v=>v.id===p.id);
   if(targetSameId&&identity(targetSameId.email)!==identity(p.email))throw new Error("conflito_id_pessoa");
   if(match&&p.user_id&&match.user_id&&match.user_id!==ids.usuarios.get(p.user_id))
@@ -74,7 +74,8 @@ function reconcile(bundle,ownerEmail){
    if(!sourceIds.has(targetRow.id))throw new Error("destino_ja_tem_dados_diferentes_"+table);
   }
  }
- const ownerPerson=byEmail(source.pessoas,ownerEmail);
+ const ownerPerson=byEmail(source.pessoas,ownerEmail)||
+   source.pessoas.find(row=>row.user_id===sourceOwner.id);
  if(!ownerPerson)throw new Error("cadastro_owner_ausente_na_origem");
  const summary=tables.map(table=>({table,source:source[table].length,target:target[table].length}));
  return {ids,sourceChurch:fromChurch,targetChurch:toChurch,summary};
@@ -100,7 +101,8 @@ async function importRows(env,bundle,plan){
   for(const row of source[table]){
    const r=copyRecord(table,row,ids);
    if(table==="usuarios"||table==="pessoas"){
-    const match=byEmail(target[table],row.email);
+    const match=byEmail(target[table],row.email)||
+      (table==="pessoas"&&row.user_id?target.pessoas.find(p=>p.user_id===ids.usuarios.get(row.user_id)):null);
     r.id=(table==="usuarios"?ids.usuarios:ids.pessoas).get(row.id);
     if(match){
      if(table==="pessoas"){
@@ -143,7 +145,11 @@ async function importMedia(env){
   }
   const from=await env.SOURCE_MEDIA.get(item.key);
   if(!from)throw new Error("arquivo_origem_indisponivel");
-  await env.MEDIA.put(item.key,from.body,{httpMetadata:from.httpMetadata,customMetadata:from.customMetadata,onlyIf:{etagDoesNotMatch:"*"}});
+  const saved=await env.MEDIA.put(item.key,from.body,{
+   httpMetadata:from.httpMetadata,customMetadata:from.customMetadata,
+   onlyIf:new Headers({"If-None-Match":"*"})
+  });
+  if(!saved)throw new Error("arquivo_criado_em_outra_requisicao_"+item.key);
   const after=await env.MEDIA.head(item.key);
   if(!after||after.size!==item.size)throw new Error("falha_verificacao_arquivo_"+item.key);
   copied++;
