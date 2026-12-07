@@ -18,11 +18,6 @@
       "database_name": "ebd-manager-db-prod",
       "database_id": "92febf29-fa26-481f-8826-74ef79f3042c",
       "migrations_dir": "d1/migrations"
-    },
-    {
-      "binding": "SOURCE_DB",
-      "database_name": "ebd-manager-db-preview",
-      "database_id": "933a9792-47d3-4ed7-ac63-ae5c4648a1b2"
     }
   ],
   "triggers": {
@@ -36,10 +31,6 @@
     {
       "binding": "MEDIA",
       "bucket_name": "ebd-manager-media-prod"
-    },
-    {
-      "binding": "SOURCE_MEDIA",
-      "bucket_name": "ebd-manager-media-preview"
     }
   ]
 }
