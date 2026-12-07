@@ -14,6 +14,7 @@ import { people } from "./people-preview.mjs";
 import { access } from "./access-preview.mjs";
 import { classes } from "./classes-preview.mjs";
 import { auth, getSession } from "./auth-preview.mjs";
+import { recoveryImport } from "./recovery-import.mjs";
 const json = (data, status = 200) => Response.json(data, {
   status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
 });
@@ -75,6 +76,7 @@ export default {
       }
     }
     if (pathname === "/api/recovery/report") return recoveryReport(request,env);
+    if (pathname === "/api/recovery/import" || pathname === "/api/recovery/restore") return recoveryImport(request,env);
     if (pathname === "/api/contributions" || pathname.startsWith("/api/contributions/")) return contributionsApi(request,env);
     if (pathname === "/api/push/setup") return pushSetup(request,env);
     if (pathname.startsWith("/api/push/")) return pushApi(request,env);
