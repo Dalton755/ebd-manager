@@ -35,6 +35,7 @@ async function pushSetup(request,env){
 
 export default {
   async scheduled(_event,env,ctx){
+    if(env.KERYGMA_REMINDERS&&new Date(_event.scheduledTime).getUTCMinutes()%5===0)ctx.waitUntil(env.KERYGMA_REMINDERS.run().then(stats=>console.log('kerygma reminders',JSON.stringify({sent:stats.sent,errors:stats.errors.length}))).catch(e=>console.error('kerygma scheduler',e?.name)));
     ctx.waitUntil(reconcileContributions(env).catch(e=>console.error("contributions",e?.name)));
     ctx.waitUntil((async()=>{
       try{await ensureNotificationSchema(env);}
