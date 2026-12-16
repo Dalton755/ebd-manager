@@ -71,11 +71,19 @@ jobs:
             id=$($WRANGLER d1 list --json | jq -r '.[] | select(.name=="ebd-manager-db-preview") | .uuid')
             echo "D1 ebd-manager-db-preview criado." >> "$GITHUB_STEP_SUMMARY"
           fi
+          drop_r2=''
           if ! $WRANGLER r2 bucket list 2>/dev/null | grep -q 'ebd-manager-media-hml'; then
-            $WRANGLER r2 bucket create ebd-manager-media-hml
-            echo "R2 ebd-manager-media-hml criado." >> "$GITHUB_STEP_SUMMARY"
+            if $WRANGLER r2 bucket create ebd-manager-media-hml; then
+              echo "R2 ebd-manager-media-hml criado." >> "$GITHUB_STEP_SUMMARY"
+            else
+              # R2 precisa ser habilitado no painel da conta (código 10042). Sem ele o app funciona e só as imagens de
+              # aula respondem 503 "Armazenamento R2 ainda não conectado" — publicamos sem o binding e avisamos.
+              drop_r2='/"r2_buckets"/d'
+              echo "::warning::R2 não habilitado na conta Preview: publicado sem armazenamento de imagens de aula."
+              echo "R2 indisponível na conta Preview (habilitar no painel): imagens de aula desativadas em hml." >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
-          sed -e "s|__EBD_HML_D1_ID__|$id|" -e "s|__APP_ORIGIN__|$origin|g" wrangler.hml.jsonc > wrangler.hml.generated.jsonc
+          sed -e "s|__EBD_HML_D1_ID__|$id|" -e "s|__APP_ORIGIN__|$origin|g" ${drop_r2:+-e "$drop_r2"} wrangler.hml.jsonc > wrangler.hml.generated.jsonc
           echo "origin=$origin" >> "$GITHUB_OUTPUT"
           echo "Endereço de homologação: $origin" >> "$GITHUB_STEP_SUMMARY"
 
