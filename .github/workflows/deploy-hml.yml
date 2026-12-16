@@ -105,7 +105,10 @@ jobs:
         env:
           # O client_id é público (vai na URL de autorização). Fixado no job com o valor validado pelo Product Owner
           # em 16/12/2026, porque o secret EBD_HML_GOOGLE_CLIENT_ID guardava outro cliente (causa do invalid_client).
-          ALL_SECRETS: ${{ toJSON(secrets) }}
+          GS_EBD_HML_GOOGLE_CLIENT_ID: ${{ secrets.EBD_HML_GOOGLE_CLIENT_ID }}
+          GS_EBD_HML_GOOGLE_CLIENT_SECRET: ${{ secrets.EBD_HML_GOOGLE_CLIENT_SECRET }}
+          GS_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GS_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           PREFERRED_SECRET: EBD_HML_GOOGLE_CLIENT_SECRET
           REDIRECT_URI: ${{ steps.infra.outputs.origin }}/api/auth/google-callback
         run: |

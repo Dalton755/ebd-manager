@@ -59,6 +59,8 @@ def configure() -> int:
         log("- ERRO: GOOGLE_CLIENT_ID_HML ausente ou inválido no workflow.")
         return 1
     secrets = json.loads(os.environ.get("ALL_SECRETS", "{}") or "{}")
+    # Alternativa a toJSON(secrets): cada secret candidato chega como variável GS_<NOME>.
+    secrets.update({k[3:]: v for k, v in os.environ.items() if k.startswith("GS_")})
     google = {k: re.sub(r"\s", "", v or "") for k, v in secrets.items() if "GOOGLE" in k.upper()}
     log("### Google OAuth de homologação")
     log(f"- client_id fixado no workflow (validado pelo Product Owner): impressão {fp(CID)}")
