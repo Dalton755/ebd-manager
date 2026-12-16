@@ -9,7 +9,10 @@ on:
         description: 'Opcional: e-mail de uma conta Google de TESTE que já entrou no hml, para virar ADMIN da igreja sintética'
         required: false
         type: string
-# Sem gatilho de push de propósito: só roda quando alguém dispara, depois da autorização do Product Owner.
+  # Autorizado pelo Product Owner em 16/12/2026: a branch de integração publica a homologação (padrão do guia de
+  # infraestrutura). O disparo manual continua para promover a conta de teste a ADMIN.
+  push:
+    branches: [feature/integracao-adve]
 
 permissions:
   contents: read
