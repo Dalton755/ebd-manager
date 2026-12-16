@@ -103,9 +103,8 @@ jobs:
       - name: Google OAuth de homologação (client_id validado + client secret aceito pelo Google)
         if: steps.creds.outputs.ready == 'true'
         env:
-          # O client_id é público (vai na URL de autorização). Fixado aqui com o valor validado pelo Product Owner
+          # O client_id é público (vai na URL de autorização). Fixado no job com o valor validado pelo Product Owner
           # em 16/12/2026, porque o secret EBD_HML_GOOGLE_CLIENT_ID guardava outro cliente (causa do invalid_client).
-          GOOGLE_CLIENT_ID_HML: ${{ env.GOOGLE_CLIENT_ID_HML }}
           ALL_SECRETS: ${{ toJSON(secrets) }}
           PREFERRED_SECRET: EBD_HML_GOOGLE_CLIENT_SECRET
           REDIRECT_URI: ${{ steps.infra.outputs.origin }}/api/auth/google-callback
@@ -141,7 +140,6 @@ jobs:
       - name: Validar a solicitação OAuth no Google (sem expor credenciais)
         if: steps.creds.outputs.ready == 'true'
         env:
-          GOOGLE_CLIENT_ID_HML: ${{ env.GOOGLE_CLIENT_ID_HML }}
           REDIRECT_URI: ${{ steps.infra.outputs.origin }}/api/auth/google-callback
         run: |
           set -euo pipefail
