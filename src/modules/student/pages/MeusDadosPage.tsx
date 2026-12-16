@@ -18,6 +18,7 @@ import { maskTelefone } from "@/shared/lib/masks";
 
 import { Input } from "@/shared/components/ui/Input";
 import { Button } from "@/shared/components/ui/Button";
+import { AdveConnectionCard } from "@/modules/student/components/AdveConnectionCard";
 
 export function MeusDadosPage() {
 
@@ -405,6 +406,9 @@ export function MeusDadosPage() {
                 </div>
 
             </section>
+
+
+            <AdveConnectionCard />
 
 
             {/* ================================================= */}

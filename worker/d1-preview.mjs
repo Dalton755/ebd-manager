@@ -15,6 +15,7 @@ import { people } from "./people-preview.mjs";
 import { access } from "./access-preview.mjs";
 import { classes } from "./classes-preview.mjs";
 import { auth, getSession } from "./auth-preview.mjs";
+import { adveInbound, adveApi } from "./adve-integration.mjs";
 const json = (data, status = 200) => Response.json(data, {
   status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
 });
@@ -68,6 +69,8 @@ export default {
         return json({ environment: "production", revision: "d1-production-v1", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: false, migration_complete: false }, 503);
       }
     }
+    if (pathname.startsWith("/api/integrations/adve/v1/")) return adveInbound(request, env, new URL(request.url));
+    if (pathname.startsWith("/api/adve/")) return adveApi(request, env, new URL(request.url));
     if (pathname === "/api/contributions" || pathname.startsWith("/api/contributions/")) return contributionsApi(request,env);
     if (pathname === "/api/push/setup") return pushSetup(request,env);
     if (pathname.startsWith("/api/push/")) return pushApi(request,env);
