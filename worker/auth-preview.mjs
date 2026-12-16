@@ -1,5 +1,6 @@
-const ORIGIN = "https://ebd.nethanel.com.br";
-const CALLBACK = ORIGIN + "/api/auth/google-callback";
+const PROD_ORIGIN = "https://ebd.nethanel.com.br";
+// Homologação (Missão 08.2.1 da Igreja ADVE): o endereço vem de APP_ORIGIN; sem ela, vale o de produção, como antes.
+export const originOf = env => typeof env?.APP_ORIGIN==="string" && /^https:\/\/[a-z0-9.-]+$/.test(env.APP_ORIGIN) ? env.APP_ORIGIN : PROD_ORIGIN;
 const SESSION = "__Host-ebd_session";
 const OAUTH = "__Host-ebd_oauth";
 const DAY = 86400;
@@ -16,6 +17,7 @@ export async function getSession(req,env) {
   return env.DB.prepare("SELECT u.id,u.email,u.nome,u.foto_url,u.created_at FROM sessoes s JOIN usuarios u ON u.id=s.usuario_id WHERE s.token_hash=? AND s.expira_em>? AND u.ativo=1").bind(await digest(token),new Date().toISOString()).first();
 }
 export async function auth(req,env) {
+  const ORIGIN=originOf(env), CALLBACK=ORIGIN+"/api/auth/google-callback";
   const url=new URL(req.url);
   if(url.origin!==ORIGIN) return json({error:"invalid_origin"},403);
   if(!env.DB) return json({error:"database_unavailable"},503);

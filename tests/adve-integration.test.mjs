@@ -146,3 +146,22 @@ test("indisponibilidade da ADVE: vincular falha de forma limpa, desvincular loca
  }finally{globalThis.fetch=orig;}
 });
 void sha256Hex;
+
+test("homologação: origem configurável só aceita https; produção continua igual sem a variável", async()=>{
+ const {originOf}=await import("../worker/auth-preview.mjs");
+ assert.equal(originOf({}),"https://ebd.nethanel.com.br");
+ assert.equal(originOf({APP_ORIGIN:"https://ebd-manager-hml.nethanel-preview.workers.dev"}),"https://ebd-manager-hml.nethanel-preview.workers.dev");
+ assert.equal(originOf({APP_ORIGIN:"http://inseguro.dev"}),"https://ebd.nethanel.com.br");
+ assert.equal(originOf({APP_ORIGIN:"https://x.dev/caminho"}),"https://ebd.nethanel.com.br");
+});
+
+test("homologação: esquema de login, migrations e dados sintéticos carregam juntos e são idempotentes", async()=>{
+ const db=new DatabaseSync(":memory:");
+ const read=f=>readFileSync(new URL("../"+f,import.meta.url),"utf8");
+ db.exec(read("d1/hml/0000_auth_bootstrap.sql"));
+ for(const f of readdirSync(new URL("../d1/migrations/",import.meta.url)).filter(f=>f.endsWith(".sql")).sort())db.exec(read("d1/migrations/"+f));
+ db.exec(read("d1/hml/seed-sintetico.sql"));db.exec(read("d1/hml/seed-sintetico.sql"));
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM igrejas").get().n,2);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM pessoas WHERE email NOT LIKE '%@exemplo.invalid'").get().n,0,"só e-mails fictícios");
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM aulas WHERE data>=date('now')").get().n,3);
+});

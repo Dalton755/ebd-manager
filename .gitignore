@@ -41,3 +41,4 @@ dist
 .wrangler/
 .dev.vars
 .dev.vars.*
+wrangler.hml.generated.jsonc

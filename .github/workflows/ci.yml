@@ -9,6 +9,7 @@ on:
     branches:
       - main
       - migration/ebd-d1-preview
+      - feature/integracao-adve
 
 permissions:
   contents: read

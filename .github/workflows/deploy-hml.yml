@@ -1,0 +1,126 @@
+name: Deploy homologação (conta Preview)
+
+# Missão 08.2.1 da Igreja ADVE: publica o EBD Manager de HOMOLOGAÇÃO (ebd-manager-hml) na conta Cloudflare
+# "NETHANEL Preview". Nunca publica produção (wrangler.jsonc). Sem os secrets da conta Preview, não faz nada.
+on:
+  workflow_dispatch:
+    inputs:
+      admin_email:
+        description: 'Opcional: e-mail de uma conta Google de TESTE que já entrou no hml, para virar ADMIN da igreja sintética'
+        required: false
+        type: string
+# Sem gatilho de push de propósito: só roda quando alguém dispara, depois da autorização do Product Owner.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-hml
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_PREVIEW_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: 'false'
+      WRANGLER: npx --yes wrangler@4
+    steps:
+      - name: Verificar credenciais da conta Preview
+        id: creds
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::Secrets CLOUDFLARE_PREVIEW_* ausentes: homologação não publicada (nada foi criado)."
+            echo "### Homologação não publicada: faltam CLOUDFLARE_PREVIEW_ACCOUNT_ID e CLOUDFLARE_PREVIEW_API_TOKEN." >> "$GITHUB_STEP_SUMMARY"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.creds.outputs.ready == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.creds.outputs.ready == 'true'
+        with:
+          node-version: '22'
+          cache: npm
+      - if: steps.creds.outputs.ready == 'true'
+        run: npm ci
+      - name: Testes (obrigatórios antes do deploy)
+        if: steps.creds.outputs.ready == 'true'
+        run: npm test
+      - name: Build
+        if: steps.creds.outputs.ready == 'true'
+        run: npm run build
+
+      - name: Garantir D1, R2 e endereço na conta Preview (cria só o que faltar; nunca apaga)
+        if: steps.creds.outputs.ready == 'true'
+        id: infra
+        run: |
+          set -euo pipefail
+          sub=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | jq -r '.result.subdomain // empty')
+          if [ -z "$sub" ]; then echo "::error::A conta Preview ainda não tem subdomínio workers.dev (abra Workers & Pages uma vez no painel)."; exit 1; fi
+          origin="https://ebd-manager-hml.$sub.workers.dev"
+          id=$($WRANGLER d1 list --json | jq -r '.[] | select(.name=="ebd-manager-db-preview") | .uuid')
+          if [ -z "$id" ]; then
+            $WRANGLER d1 create ebd-manager-db-preview >/dev/null
+            id=$($WRANGLER d1 list --json | jq -r '.[] | select(.name=="ebd-manager-db-preview") | .uuid')
+            echo "D1 ebd-manager-db-preview criado." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if ! $WRANGLER r2 bucket list 2>/dev/null | grep -q 'ebd-manager-media-hml'; then
+            $WRANGLER r2 bucket create ebd-manager-media-hml
+            echo "R2 ebd-manager-media-hml criado." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          sed -e "s|__EBD_HML_D1_ID__|$id|" -e "s|__APP_ORIGIN__|$origin|g" wrangler.hml.jsonc > wrangler.hml.generated.jsonc
+          echo "origin=$origin" >> "$GITHUB_OUTPUT"
+          echo "Endereço de homologação: $origin" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Esquema de autenticação (só homologação), migrations e dados sintéticos
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          $WRANGLER d1 execute DB --remote -c wrangler.hml.generated.jsonc --file d1/hml/0000_auth_bootstrap.sql
+          $WRANGLER d1 migrations apply DB --remote -c wrangler.hml.generated.jsonc
+          $WRANGLER d1 execute DB --remote -c wrangler.hml.generated.jsonc --file d1/hml/seed-sintetico.sql
+
+      - name: Publicar ebd-manager-hml
+        if: steps.creds.outputs.ready == 'true'
+        run: $WRANGLER deploy -c wrangler.hml.generated.jsonc
+
+      - name: Google OAuth de homologação (se configurado)
+        if: steps.creds.outputs.ready == 'true'
+        env:
+          GID: ${{ secrets.EBD_HML_GOOGLE_CLIENT_ID }}
+          GSECRET: ${{ secrets.EBD_HML_GOOGLE_CLIENT_SECRET }}
+        run: |
+          if [ -n "$GID" ] && [ -n "$GSECRET" ]; then
+            jq -n --arg a "$GID" --arg b "$GSECRET" '{GOOGLE_CLIENT_ID:$a, GOOGLE_CLIENT_SECRET:$b}' | $WRANGLER secret bulk -c wrangler.hml.generated.jsonc >/dev/null
+            echo "Google OAuth de homologação configurado." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::notice::EBD_HML_GOOGLE_CLIENT_ID/SECRET ausentes: login Google indisponível no hml."
+          fi
+
+      - name: Promover conta de teste a ADMIN da igreja sintética (opcional)
+        if: steps.creds.outputs.ready == 'true' && inputs.admin_email != ''
+        env:
+          EMAIL: ${{ inputs.admin_email }}
+        run: |
+          set -euo pipefail
+          echo "::add-mask::$EMAIL"
+          case "$EMAIL" in *[\'\"\;\ ]*) echo "::error::E-mail inválido"; exit 1;; esac
+          sql="INSERT INTO pessoas (id,user_id,igreja_id,nome,email,perfil,status) SELECT 'pessoa-hml-admin-'||substr(u.id,1,8), u.id, 'igreja-hml-adve', u.nome, u.email, 'ADMIN', 'ATIVO' FROM usuarios u WHERE u.email='$EMAIL' AND NOT EXISTS (SELECT 1 FROM pessoas p WHERE p.user_id=u.id);"
+          $WRANGLER d1 execute DB --remote -c wrangler.hml.generated.jsonc --command "$sql" >/dev/null
+          echo "Conta de teste promovida (se já tinha entrado no hml)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verificação pós-deploy
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          o="${{ steps.infra.outputs.origin }}"
+          for i in 1 2 3 4 5; do code=$(curl -s -o /tmp/h.json -w '%{http_code}' "$o/api/health" || true); [ "$code" = 200 ] && break; sleep 5; done
+          jq '{d1_connected, migration_complete, environment}' /tmp/h.json | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$(jq -r .d1_connected /tmp/h.json)" = true
+          # Integração ADVE: sem chaves, 503 "não configurado"; com chaves, chamada sem assinatura = 401.
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$o/api/integrations/adve/v1/health"); echo "Integração sem assinatura: HTTP $code" | tee -a "$GITHUB_STEP_SUMMARY"
+          case "$code" in 401|503) ;; *) exit 1;; esac

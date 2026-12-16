@@ -1,0 +1,37 @@
+// HOMOLOGAÇÃO na conta Cloudflare "NETHANEL Preview" (Missão 08.2.1 da Igreja ADVE).
+// Modelo: o workflow deploy-hml.yml troca os marcadores __...__ pelos valores da conta Preview e publica com -c.
+// Produção continua em wrangler.jsonc e não é tocada por nenhum workflow.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ebd-manager-hml",
+  "compatibility_date": "2026-10-25",
+  "main": "worker/d1-preview.mjs",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/api"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ebd-manager-db-preview",
+      "database_id": "__EBD_HML_D1_ID__",
+      "migrations_dir": "d1/migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "ebd-manager-media-hml" }],
+  // Sem Cron Trigger em homologação: lembretes e conciliação financeira não fazem parte da validação.
+  // Sem service binding do KERYGMA e sem chaves do Asaas: nada de lembretes nem cobranças reais a partir da homologação.
+  "vars": {
+    "ENVIRONMENT": "hml",
+    "APP_ORIGIN": "__APP_ORIGIN__",
+    "EBD_PUBLIC_URL": "__APP_ORIGIN__",
+    "EBD_SERVICE_ID": "ebd-manager-hml",
+    "ADVE_SERVICE_ID": "igreja-adve-hml",
+    "ADVE_BASE_URL": "https://adve-hml.nethanel.com.br",
+    "ADVE_IGREJA_ID": "igreja-hml-adve"
+  }
+}
