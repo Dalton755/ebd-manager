@@ -105,6 +105,7 @@ jobs:
           GID: ${{ secrets.EBD_HML_GOOGLE_CLIENT_ID }}
           GSECRET: ${{ secrets.EBD_HML_GOOGLE_CLIENT_SECRET }}
         run: |
+          GID=$(printf '%s' "$GID" | tr -d '[:space:]'); GSECRET=$(printf '%s' "$GSECRET" | tr -d '[:space:]')
           if [ -n "$GID" ] && [ -n "$GSECRET" ]; then
             jq -n --arg a "$GID" --arg b "$GSECRET" '{GOOGLE_CLIENT_ID:$a, GOOGLE_CLIENT_SECRET:$b}' | $WRANGLER secret bulk -c wrangler.hml.generated.jsonc >/dev/null
             echo "Google OAuth de homologação configurado." >> "$GITHUB_STEP_SUMMARY"
@@ -135,3 +136,28 @@ jobs:
           # Integração ADVE: sem chaves, 503 "não configurado"; com chaves, chamada sem assinatura = 401.
           code=$(curl -s -o /dev/null -w '%{http_code}' "$o/api/integrations/adve/v1/health"); echo "Integração sem assinatura: HTTP $code" | tee -a "$GITHUB_STEP_SUMMARY"
           case "$code" in 401|503) ;; *) exit 1;; esac
+
+      - name: Validar a solicitação OAuth no Google (sem expor credenciais)
+        if: steps.creds.outputs.ready == 'true'
+        env:
+          GID: ${{ secrets.EBD_HML_GOOGLE_CLIENT_ID }}
+        run: |
+          set -uo pipefail
+          o="${{ steps.infra.outputs.origin }}"
+          GID=$(printf '%s' "$GID" | tr -d '[:space:]')
+          [ -n "$GID" ] || { echo "Google não configurado no EBD hml."; exit 0; }
+          loc=$(curl -s -o /dev/null -w '%{redirect_url}' "$o/api/auth/google")
+          sent=$(printf '%s' "$loc" | sed -nE 's/.*[?&]client_id=([^&]*).*/\1/p' | python3 -c 'import sys,urllib.parse;print(urllib.parse.unquote(sys.stdin.read().strip()))')
+          redir=$(printf '%s' "$loc" | sed -nE 's/.*[?&]redirect_uri=([^&]*).*/\1/p' | python3 -c 'import sys,urllib.parse;print(urllib.parse.unquote(sys.stdin.read().strip()))')
+          {
+            echo "### OAuth do EBD hml"
+            echo "- impressão do client_id (sha256, 8 primeiros): $(printf '%s' "$GID" | sha256sum | cut -c1-8)"
+            echo "- client_id enviado ao Google = secret de homologação: $([ "$sent" = "$GID" ] && echo sim || echo NÃO)"
+            echo "- redirect_uri enviado: $redir"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          body=$(curl -sL -A 'Mozilla/5.0' "$loc")
+          for bad in invalid_client 'OAuth client was not found' redirect_uri_mismatch deleted_client; do
+            if printf '%s' "$body" | grep -qi "$bad"; then echo "- Google recusou: $bad" | tee -a "$GITHUB_STEP_SUMMARY"; echo "::error::Google recusou a solicitação OAuth: $bad"; exit 1; fi
+          done
+          echo "- Google aceitou o cliente e o redirecionamento." | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$sent" = "$GID"
