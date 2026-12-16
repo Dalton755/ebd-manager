@@ -30,6 +30,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_PREVIEW_ACCOUNT_ID }}
       WRANGLER_SEND_METRICS: 'false'
       WRANGLER: npx --yes wrangler@4
+      GOOGLE_CLIENT_ID_HML: 479797786493-7f53066fiqd2166sm04779h66vpbvtgr.apps.googleusercontent.com
     steps:
       - name: Verificar credenciais da conta Preview
         id: creds
@@ -99,19 +100,19 @@ jobs:
         if: steps.creds.outputs.ready == 'true'
         run: $WRANGLER deploy -c wrangler.hml.generated.jsonc
 
-      - name: Google OAuth de homologação (se configurado)
+      - name: Google OAuth de homologação (client_id validado + client secret aceito pelo Google)
         if: steps.creds.outputs.ready == 'true'
         env:
-          GID: ${{ secrets.EBD_HML_GOOGLE_CLIENT_ID }}
-          GSECRET: ${{ secrets.EBD_HML_GOOGLE_CLIENT_SECRET }}
+          # O client_id é público (vai na URL de autorização). Fixado aqui com o valor validado pelo Product Owner
+          # em 16/12/2026, porque o secret EBD_HML_GOOGLE_CLIENT_ID guardava outro cliente (causa do invalid_client).
+          GOOGLE_CLIENT_ID_HML: ${{ env.GOOGLE_CLIENT_ID_HML }}
+          ALL_SECRETS: ${{ toJSON(secrets) }}
+          PREFERRED_SECRET: EBD_HML_GOOGLE_CLIENT_SECRET
+          REDIRECT_URI: ${{ steps.infra.outputs.origin }}/api/auth/google-callback
         run: |
-          GID=$(printf '%s' "$GID" | tr -d '[:space:]'); GSECRET=$(printf '%s' "$GSECRET" | tr -d '[:space:]')
-          if [ -n "$GID" ] && [ -n "$GSECRET" ]; then
-            jq -n --arg a "$GID" --arg b "$GSECRET" '{GOOGLE_CLIENT_ID:$a, GOOGLE_CLIENT_SECRET:$b}' | $WRANGLER secret bulk -c wrangler.hml.generated.jsonc >/dev/null
-            echo "Google OAuth de homologação configurado." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "::notice::EBD_HML_GOOGLE_CLIENT_ID/SECRET ausentes: login Google indisponível no hml."
-          fi
+          set -euo pipefail
+          python3 scripts/hml-google-oauth.py configure | $WRANGLER secret bulk -c wrangler.hml.generated.jsonc >/dev/null
+          echo "Google OAuth de homologação configurado no Worker." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Promover conta de teste a ADMIN da igreja sintética (opcional)
         if: steps.creds.outputs.ready == 'true' && inputs.admin_email != ''
@@ -140,24 +141,15 @@ jobs:
       - name: Validar a solicitação OAuth no Google (sem expor credenciais)
         if: steps.creds.outputs.ready == 'true'
         env:
-          GID: ${{ secrets.EBD_HML_GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_ID_HML: ${{ env.GOOGLE_CLIENT_ID_HML }}
+          REDIRECT_URI: ${{ steps.infra.outputs.origin }}/api/auth/google-callback
         run: |
-          set -uo pipefail
+          set -euo pipefail
           o="${{ steps.infra.outputs.origin }}"
-          GID=$(printf '%s' "$GID" | tr -d '[:space:]')
-          [ -n "$GID" ] || { echo "Google não configurado no EBD hml."; exit 0; }
+          sleep 5
           loc=$(curl -s -o /dev/null -w '%{redirect_url}' "$o/api/auth/google")
-          sent=$(printf '%s' "$loc" | sed -nE 's/.*[?&]client_id=([^&]*).*/\1/p' | python3 -c 'import sys,urllib.parse;print(urllib.parse.unquote(sys.stdin.read().strip()))')
-          redir=$(printf '%s' "$loc" | sed -nE 's/.*[?&]redirect_uri=([^&]*).*/\1/p' | python3 -c 'import sys,urllib.parse;print(urllib.parse.unquote(sys.stdin.read().strip()))')
-          {
-            echo "### OAuth do EBD hml"
-            echo "- impressão do client_id (sha256, 8 primeiros): $(printf '%s' "$GID" | sha256sum | cut -c1-8)"
-            echo "- client_id enviado ao Google = secret de homologação: $([ "$sent" = "$GID" ] && echo sim || echo NÃO)"
-            echo "- redirect_uri enviado: $redir"
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-          body=$(curl -sL -A 'Mozilla/5.0' "$loc")
-          for bad in invalid_client 'OAuth client was not found' redirect_uri_mismatch deleted_client; do
-            if printf '%s' "$body" | grep -qi "$bad"; then echo "- Google recusou: $bad" | tee -a "$GITHUB_STEP_SUMMARY"; echo "::error::Google recusou a solicitação OAuth: $bad"; exit 1; fi
-          done
-          echo "- Google aceitou o cliente e o redirecionamento." | tee -a "$GITHUB_STEP_SUMMARY"
-          test "$sent" = "$GID"
+          python3 scripts/hml-google-oauth.py check "$loc"
+          # Proteção OAuth state: retorno sem o cookie de state (ou com state forjado) não pode abrir sessão.
+          code=$(curl -s -o /tmp/cb.json -D /tmp/cb.h -w '%{http_code}' "$o/api/auth/google-callback?code=falso&state=forjado")
+          echo "- retorno com state forjado: HTTP $code, $(jq -r .error /tmp/cb.json)" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$code" = 400 && grep -q invalid_oauth_state /tmp/cb.json && ! grep -qi 'set-cookie: __Host-ebd_session=[^;]' /tmp/cb.h
