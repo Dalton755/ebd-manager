@@ -20,6 +20,7 @@ import {
     HeartHandshake,
     Activity,
     Bell,
+    Award,
 } from "lucide-react";
 
 import { useAuth } from "@/modules/auth/hooks/useAuth";
@@ -195,6 +196,14 @@ export function Sidebar({
                         />
 
                         <MenuItem
+                            to="/avaliacoes"
+                            icon={Award}
+                            label="Avaliações"
+                            permission="GERENCIAR_AVALIACOES"
+                            onNavigate={onNavigate}
+                        />
+
+                        <MenuItem
                             to="/financeiro"
                             icon={Wallet}
                             label="Financeiro"
@@ -318,6 +327,14 @@ export function Sidebar({
                             icon={MapPin}
                             label="Check-in"
                             permission="FAZER_CHECKIN"
+                            onNavigate={onNavigate}
+                        />}
+
+                        {pessoa?.perfil === "ALUNO" && <MenuItem
+                            to="/avaliacoes"
+                            icon={Award}
+                            label="Avaliações"
+                            permission="VER_AVALIACOES"
                             onNavigate={onNavigate}
                         />}
 

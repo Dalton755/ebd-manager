@@ -57,6 +57,10 @@ import { TermsOfUsePage } from "@/modules/legal/pages/TermsOfUsePage";
 import { PrivacyPolicyPage } from "@/modules/legal/pages/PrivacyPolicyPage";
 import { LgpdPage } from "@/modules/legal/pages/LgpdPage";
 import { JoinClassPage } from "@/modules/class-access/pages/JoinClassPage";
+import { AssessmentsHomePage } from "@/modules/assessments/pages/AssessmentsHomePage";
+import { AssessmentListPage } from "@/modules/assessments/pages/AssessmentListPage";
+import { AssessmentFormPage } from "@/modules/assessments/pages/AssessmentFormPage";
+import { AssessmentDetailPage } from "@/modules/assessments/pages/AssessmentDetailPage";
 
 
 function RotaInicial() {
@@ -631,6 +635,26 @@ export const router = createBrowserRouter([
                 ),
             },
 
+            {
+                path: "avaliacoes",
+                element: <PermissionRoute permission="VER_AVALIACOES"><AssessmentsHomePage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/nova",
+                element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><AssessmentFormPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/lista/:secao",
+                element: <PermissionRoute permission="VER_AVALIACOES"><AssessmentListPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/:id/editar",
+                element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><AssessmentFormPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/:id",
+                element: <PermissionRoute permission="VER_AVALIACOES"><AssessmentDetailPage /></PermissionRoute>,
+            },
             {
                 path: "administracao/notificacoes",
                 element: <NotificationCenterPage />,

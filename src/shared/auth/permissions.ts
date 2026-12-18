@@ -29,7 +29,9 @@ export type Permissao =
     | "VER_FINANCEIRO"
     | "GERENCIAR_FINANCEIRO"
     | "GERENCIAR_PERSONALIZACAO_IGREJA"
-    | "GERENCIAR_CONFIGURACAO_CHECKIN";
+    | "GERENCIAR_CONFIGURACAO_CHECKIN"
+    | "VER_AVALIACOES"
+    | "GERENCIAR_AVALIACOES";
 
 const permissoesPorPerfil: Record<
     Perfil,
@@ -57,6 +59,8 @@ const permissoesPorPerfil: Record<
         "VER_MINHAS_AULAS",
         "EDITAR_APRESENTACAO",
         "PUBLICAR_APRESENTACAO",
+        "VER_AVALIACOES",
+        "GERENCIAR_AVALIACOES",
     ],
 
     SUPERINTENDENTE: [
@@ -79,6 +83,8 @@ const permissoesPorPerfil: Record<
         "EDITAR_APRESENTACAO",
         "PUBLICAR_APRESENTACAO",
         "VER_MINHAS_PRESENCAS",
+        "VER_AVALIACOES",
+        "GERENCIAR_AVALIACOES",
     ],
 
     PASTOR: [
@@ -126,12 +132,15 @@ const permissoesPorPerfil: Record<
         "EDITAR_APRESENTACAO",
         "PUBLICAR_APRESENTACAO",
         "VER_MINHAS_PRESENCAS",
+        "VER_AVALIACOES",
+        "GERENCIAR_AVALIACOES",
     ],
 
     ALUNO: [
         "FAZER_CHECKIN",
         "VER_MINHAS_AULAS",
         "VER_MINHAS_PRESENCAS",
+        "VER_AVALIACOES",
     ],
 };
 
