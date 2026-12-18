@@ -68,7 +68,16 @@ async function findCovered(env,prefix,start,end){
  }
  return null;
 }
+// Consultas simultâneas da mesma passagem no mesmo isolate compartilham uma única chamada à API.Bible.
+const inflight=new Map();
 async function cached(env,origin,path,ttl,loader,validate,range){
+ const running=inflight.get(path);
+ if(running)return running.then(r=>({value:r.value,source:r.source==="api"?"inflight":r.source}));
+ const task=cachedOnce(env,origin,path,ttl,loader,validate,range).finally(()=>inflight.delete(path));
+ inflight.set(path,task);
+ return task;
+}
+async function cachedOnce(env,origin,path,ttl,loader,validate,range){
  const key=await cacheKey(env,origin,path);
  try{
   const row=await env.DB.prepare("SELECT conteudo,expira_em FROM biblia_cache WHERE chave=? AND expira_em>?").bind(key.db,Date.now()).first();
@@ -150,6 +159,15 @@ async function licensedPassage(env,edition,idx,c,start,end,m){
  return {versos,credito:data.copyright,fumsToken:token};
 }
 
+// Avaliações (Missão 04 em diante): durante uma tentativa em andamento de avaliação com o leitor
+// bloqueado (permite_biblia=0), o aluno não consulta passagens pelo aplicativo.
+async function bibleLockedByAssessment(env,actor){
+ try{
+  const row=await env.DB.prepare("SELECT 1 AS bloqueado FROM avaliacao_tentativas t JOIN avaliacoes a ON a.id=t.avaliacao_id AND a.igreja_id=t.igreja_id WHERE t.igreja_id=? AND t.pessoa_id=? AND t.status='EM_ANDAMENTO' AND a.permite_biblia=0 AND (t.prazo_em IS NULL OR t.prazo_em>?) LIMIT 1").bind(actor.igreja_id,actor.id,new Date().toISOString()).first();
+  return row?.bloqueado===1;
+ }catch{return false;} // módulo de avaliações ainda não inicializado neste banco
+}
+
 export async function bible(req,env,ctx){
  let stage="request";
  const m=createMetrics();
@@ -195,6 +213,7 @@ export async function bible(req,env,ctx){
    }
    return json(result);
   }
+  if(actor.perfil==="ALUNO"&&await bibleLockedByAssessment(env,actor))return json({error:"O leitor bíblico está indisponível durante esta avaliação.",code:"biblia_bloqueada_avaliacao"},403);
   const b=await req.json().catch(()=>null), v=b?.versao, book=b?.livroCodigo, idx=books.indexOf(book), c=b?.capitulo, start=b?.versiculoInicio,end=b?.versiculoFim;
   if(!versions.includes(v)||idx<0||!Number.isInteger(c)||c<1||c>150||!Number.isInteger(start)||!Number.isInteger(end)||start<1||end>200||end<start)return json({error:"Referência ou tradução inválida."},400);
   m.reading={igreja:actor.igreja_id,versao:v,referencia:usfm[idx]+" "+c+(start===1&&end===200?"":":"+start+(start===end?"":"-"+end))};
@@ -212,6 +231,7 @@ export async function bible(req,env,ctx){
  }catch(e){
   const step=e?.stage||stage;
   console.error("bible_preview",step,e?.status??null,e?.kind??null);
+  if(e?.status===404&&stage==="passage")return json({error:"Versículo não encontrado nesta edição."},404);
   return json({error:e?.status===429?"Limite de consultas da API.Bible atingido.":e?.status===401||e?.status===403?"A API.Bible não autorizou a consulta. Confira a chave e as licenças.":step==="key_format"?"O formato da chave API é inválido.":"Não foi possível consultar o texto bíblico.",stage:step,reason:e?.kind??null,upstream_status:e?.status??null},503);
  }finally{
   if(m.reading||m.calls.catalogo||m.calls.passagem){

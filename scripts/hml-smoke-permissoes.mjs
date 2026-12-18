@@ -28,6 +28,10 @@ const d1Safe = sqlFile => {
   throw new Error("wrangler d1 execute falhou");
  }
 };
+const d1Json = command => {
+ const out = execFileSync(process.env.SMOKE_WRANGLER || "npx", [...(process.env.SMOKE_WRANGLER ? [] : ["--yes", "wrangler@4"]), "d1", "execute", "DB", ...where, "-c", config, "--json", "--command", command], {stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", env: {...process.env, CI: "true"}});
+ return JSON.parse(out.slice(out.indexOf("[")))[0].results[0];
+};
 const tokens = {};
 const expires = new Date(Date.now() + 15 * 60000).toISOString();
 let sql = "";
@@ -103,6 +107,36 @@ try {
  check("administrador arquiva sem apagar", arch.status === 200 && arch.body.status === "ARQUIVADA");
  check("sem sessão a API responde 401", (await fetch(target + "/api/avaliacoes")).status === 401);
  check("origem estranha é recusada", (await call("admin", "POST", "/api/avaliacoes", input, {Origin: "https://malicioso.example"})).status === 403);
+
+ // Missão 02.1: leitor bíblico (serviço existente, cache D1 compartilhado de 14 dias)
+ if (process.env.BIBLE_EXPECTED === "true") {
+  const st = await call("admin", "GET", "/api/bible/status");
+  check("API.Bible conectada com ARC, ARA e NAA disponíveis", st.status === 200 && st.body.connected === true && ["ARC", "ARA", "NAA"].every(v => st.body.versions?.find(x => x.codigo === v)?.disponivel), "HTTP " + st.status + " " + (st.body.error ?? ""));
+  const apiCalls = () => Number(d1Json("SELECT coalesce(sum(chamadas),0) AS n FROM biblia_api_diario").n);
+  const before = apiCalls();
+  const read = (who, versao, extra = {}) => call(who, "POST", "/api/bible/passage", {versao, livroCodigo: "GN", capitulo: 6, versiculoInicio: 14, versiculoFim: 14, ...extra});
+  const fontes = {};
+  for (const v of ["ARC", "ARA", "NAA"]) {
+   const r = await read("prof", v);
+   fontes[v] = r.body.source ?? r.body.error;
+   check("Gênesis 6:14 na " + v, r.status === 200 && r.body.versao === v && r.body.versos?.[0]?.numero === 14 && !!r.body.credito, "HTTP " + r.status);
+  }
+  const cachedSources = ["d1", "d1_interval", "cache", "inflight"];
+  const again = await read("prof", "ARC");
+  check("repetição da consulta usa o cache", again.status === 200 && cachedSources.includes(again.body.source), again.body.source);
+  const other = await read("aluno", "ARC");
+  check("outro usuário aproveita a passagem armazenada", other.status === 200 && cachedSources.includes(other.body.source), other.body.source);
+  check("referências e traduções inválidas são recusadas", (await read("prof", "ARC", {livroCodigo: "XX"})).status === 400 && (await read("prof", "KJV")).status === 400 && (await read("prof", "ARC", {capitulo: 0})).status === 400);
+  const missing = await read("prof", "ARC", {versiculoInicio: 99, versiculoFim: 99});
+  check("versículo inexistente responde 404 com mensagem simples", missing.status === 404 && !("stage" in missing.body), "HTTP " + missing.status);
+  await new Promise(r => setTimeout(r, 3000)); // métricas gravadas após a resposta
+  const used = apiCalls() - before;
+  const expected = Object.values(fontes).filter(f => f === "api").length + 1; // +1: versículo inexistente
+  console.log("::notice::Leitor bíblico: " + JSON.stringify({fontes_primeira_leitura: fontes, repeticao: again.body.source, outro_usuario: other.body.source, chamadas_api_nesta_execucao: used, maximo_esperado: expected + 1}));
+  check("repetições não geram chamadas extras à API.Bible", used <= expected + 1, used + " chamadas"); // +1: catálogo, se expirou
+ } else {
+  console.log("::warning::Leitor bíblico não configurado nesta execução: verificações bíblicas puladas.");
+ }
 } catch (e) {
  check("execução do teste", false, e?.message ?? String(e));
 } finally {

@@ -90,6 +90,27 @@ jobs:
           set -euo pipefail
           python3 scripts/hml-google-oauth.py configure | $WRANGLER secret bulk -c "$CONFIG" >/dev/null
 
+      - name: Leitor bíblico de homologação (BIBLE_API_KEY só neste Worker)
+        id: bible
+        env:
+          # Mesma conta e mesma chave da API.Bible já usadas pelo EBD Manager; nenhuma conta nova.
+          # Preferência: secret exclusivo da homologação; alternativa: BIBLE_API_KEY, se já existir no repositório.
+          K_HML: ${{ secrets.EBD_AVALIACOES_HML_BIBLE_API_KEY }}
+          K_GERAL: ${{ secrets.BIBLE_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "$K_HML" ]; then KEY="$K_HML"; SRC=EBD_AVALIACOES_HML_BIBLE_API_KEY
+          elif [ -n "$K_GERAL" ]; then KEY="$K_GERAL"; SRC=BIBLE_API_KEY
+          else
+            echo "::warning::Leitor bíblico: nenhum secret encontrado. Cadastre EBD_AVALIACOES_HML_BIBLE_API_KEY no GitHub com a chave atual da API.Bible."
+            echo "configured=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "::add-mask::$KEY"
+          case "$KEY" in *[[:space:]]*) echo "::error::A chave da API.Bible contém espaços ou quebras de linha."; exit 1;; esac
+          jq -n --arg k "$KEY" '{BIBLE_API_KEY:$k}' | $WRANGLER secret bulk -c "$CONFIG" >/dev/null
+          echo "::notice::Leitor bíblico: secret BIBLE_API_KEY do Worker atualizado a partir do secret $SRC do GitHub (valor não exibido)."
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
       - name: Vincular a conta do Product Owner como ADMIN (secret EBD_HML_ADMIN_EMAIL)
         env:
           EMAIL: ${{ secrets.EBD_HML_ADMIN_EMAIL }}
@@ -112,8 +133,8 @@ jobs:
           set -euo pipefail
           o="${{ steps.infra.outputs.origin }}"
           # Aguarda a versão com os secrets do Google (publicada pelo `secret bulk`) entrar no ar.
-          for i in $(seq 1 12); do code=$(curl -s -o /tmp/h.json -w '%{http_code}' "$o/api/health" || true); [ "$code" = 200 ] && [ "$(jq -r .auth.google_client_secret_configured /tmp/h.json)" = true ] && break; sleep 5; done
-          echo "::notice::health: $(jq -c '{revision,d1_connected,assessment_tables,auth:{schema_ready:.auth.schema_ready,google_client_id_configured:.auth.google_client_id_configured,google_client_secret_configured:.auth.google_client_secret_configured,request_origin_matches:.auth.request_origin_matches}}' /tmp/h.json)"
+          for i in $(seq 1 12); do code=$(curl -s -o /tmp/h.json -w '%{http_code}' "$o/api/health" || true); [ "$code" = 200 ] && [ "$(jq -r .auth.google_client_secret_configured /tmp/h.json)" = true ] && { [ "${{ steps.bible.outputs.configured }}" != true ] || [ "$(jq -r .bible_api_configured /tmp/h.json)" = true ]; } && break; sleep 5; done
+          echo "::notice::health: $(jq -c '{revision,d1_connected,assessment_tables,bible_api_configured,auth:{schema_ready:.auth.schema_ready,google_client_id_configured:.auth.google_client_id_configured,google_client_secret_configured:.auth.google_client_secret_configured,request_origin_matches:.auth.request_origin_matches}}' /tmp/h.json)"
           test "$(jq -r .d1_connected /tmp/h.json)" = true
           test "$(jq -r .auth.schema_ready /tmp/h.json)" = true
           test "$(jq -r .auth.google_client_secret_configured /tmp/h.json)" = true
@@ -121,6 +142,8 @@ jobs:
           test "$code" = 401
 
       - name: Permissões ponta a ponta na homologação (perfis fictícios e sessões temporárias)
+        env:
+          BIBLE_EXPECTED: ${{ steps.bible.outputs.configured }}
         run: node scripts/hml-smoke-permissoes.mjs "${{ steps.infra.outputs.origin }}" "$CONFIG"
 
       - name: Validar a solicitação OAuth no Google e a proteção de state (sem expor credenciais)
