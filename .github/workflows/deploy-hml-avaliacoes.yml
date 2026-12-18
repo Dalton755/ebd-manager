@@ -73,7 +73,8 @@ jobs:
           $WRANGLER d1 execute DB --remote -c "$CONFIG" --file d1/hml/0000_auth_bootstrap.sql >/dev/null
           $WRANGLER d1 migrations apply DB --remote -c "$CONFIG"
           $WRANGLER d1 execute DB --remote -c "$CONFIG" --file d1/hml/seed-homologacao.sql >/dev/null
-          echo "::notice::Esquema de login, migrations e dados fictícios aplicados no D1 de homologação."
+          counts=$($WRANGLER d1 execute DB --remote -c "$CONFIG" --json --command "SELECT (SELECT count(*) FROM igrejas) AS igrejas,(SELECT count(*) FROM classes) AS classes,(SELECT count(*) FROM classes WHERE id LIKE '00000000-0000-4000-8000-00000000c00_') AS classes_teste,(SELECT count(*) FROM pessoas) AS pessoas,(SELECT count(*) FROM usuarios) AS usuarios" | jq -c '.[0].results[0]')
+          echo "::notice::Esquema de login, migrations e dados fictícios aplicados. Contagens: $counts"
 
       - name: Publicar ebd-manager-avaliacoes-hml
         run: $WRANGLER deploy -c "$CONFIG"
