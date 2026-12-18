@@ -24,7 +24,8 @@ jobs:
       WRANGLER_SEND_METRICS: 'false'
       WRANGLER: npx --yes wrangler@4
       CONFIG: wrangler.hml-avaliacoes.generated.jsonc
-      GOOGLE_CLIENT_ID_HML: 479797786493-7f53066fiqd2166sm04779h66vpbvtgr.apps.googleusercontent.com
+      # Cliente OAuth do projeto EBD Manager indicado pelo Product Owner em 18/12/2026 (o client_id é público).
+      GOOGLE_CLIENT_ID_HML: 879841600680-7ulu7jn3shdpfg5ulti9v4p5c639kv2n.apps.googleusercontent.com
     steps:
       - name: Verificar credenciais da conta Preview
         id: creds
@@ -81,11 +82,9 @@ jobs:
 
       - name: Google OAuth de homologação (client_id validado + client secret aceito pelo Google)
         env:
-          GS_EBD_HML_GOOGLE_CLIENT_ID: ${{ secrets.EBD_HML_GOOGLE_CLIENT_ID }}
-          GS_EBD_HML_GOOGLE_CLIENT_SECRET: ${{ secrets.EBD_HML_GOOGLE_CLIENT_SECRET }}
-          GS_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-          GS_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
-          PREFERRED_SECRET: EBD_HML_GOOGLE_CLIENT_SECRET
+          # Secret exclusivo desta homologação: não reutiliza os secrets da integração ADVE nem os de produção.
+          GS_EBD_AVALIACOES_HML_GOOGLE_CLIENT_SECRET: ${{ secrets.EBD_AVALIACOES_HML_GOOGLE_CLIENT_SECRET }}
+          PREFERRED_SECRET: EBD_AVALIACOES_HML_GOOGLE_CLIENT_SECRET
           REDIRECT_URI: ${{ steps.infra.outputs.origin }}/api/auth/google-callback
         run: |
           set -euo pipefail
