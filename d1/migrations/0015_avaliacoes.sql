@@ -1,4 +1,4 @@
--- EBD Manager: módulo de Avaliações (Missão 01).
+-- EBD Manager: módulo de Avaliações (Missão 01; numerada 0015 porque 0014 está reservada para a integração ADVE).
 -- Não destrutiva: somente CREATE ... IF NOT EXISTS. Nenhum dado é alterado ou removido.
 -- Fonte única: worker/assessment-schema.mjs (o Worker aplica o mesmo esquema sob demanda).
 CREATE TABLE IF NOT EXISTS avaliacoes (

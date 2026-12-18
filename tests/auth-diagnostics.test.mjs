@@ -49,3 +49,11 @@ test("bootstrap de homologação cria um banco novo completo e registra as migra
   assert.equal(db.prepare("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name LIKE 'avaliac%'").get().n, 12);
  } finally { db.close(); }
 });
+
+test("origem do login vem de APP_ORIGIN quando válida", async () => {
+ const {originOf} = await import("../worker/auth-preview.mjs");
+ assert.equal(originOf({APP_ORIGIN: "https://ebd-manager-avaliacoes-hml.conta.workers.dev"}), "https://ebd-manager-avaliacoes-hml.conta.workers.dev");
+ assert.equal(originOf({APP_ORIGIN: "http://inseguro.example"}), ORIGIN);
+ assert.equal(originOf({APP_ORIGIN: "https://x.example/caminho"}), ORIGIN);
+ assert.equal(originOf({}), ORIGIN);
+});

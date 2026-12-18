@@ -1,7 +1,6 @@
 import {ensureContributionSchema} from "./contribution-migrations.mjs";
-import {getSession} from './auth-preview.mjs';
+import {getSession,originOf} from './auth-preview.mjs';
 import {asaas, FinanceError, validateContribution, paymentSnapshot, safeProviderUrl, withLock, setupWebhook} from './asaas-preview.mjs';
-const ORIGIN='https://ebd-manager-d1-preview.rochadalton00.workers.dev';
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const idPath=id=>encodeURIComponent(id);
 const ref=id=>'ebd-preview:'+id;
@@ -150,7 +149,7 @@ export async function reconcileContributions(env){
 }
 export async function contributionsApi(req,env){
  try{
-  const u=new URL(req.url),path=u.pathname;
+  const u=new URL(req.url),path=u.pathname,ORIGIN=originOf(env);
   if(u.origin!==ORIGIN)throw new FinanceError('Origem inválida.',403);
   if(path==='/api/contributions/webhook')return await webhook(req,env);
   const user=await getSession(req,env);if(!user)throw new FinanceError('Entre na sua conta.',401);

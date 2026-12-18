@@ -1,0 +1,127 @@
+name: Deploy homologação de Avaliações (conta Preview)
+
+# Missão 01.1 do módulo de Avaliações: publica o EBD Manager de HOMOLOGAÇÃO (ebd-manager-avaliacoes-hml) na conta
+# Cloudflare "Preview", com o banco D1 novo autorizado pelo Product Owner em 18/12/2026.
+# Nunca publica produção (wrangler.jsonc). Sem os secrets da conta Preview, não faz nada. Nunca apaga dados.
+on:
+  push:
+    branches: ['feat/avaliacoes-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-hml-avaliacoes
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 8b569e836f8baded2d05378265c9bc0e
+      WRANGLER_SEND_METRICS: 'false'
+      WRANGLER: npx --yes wrangler@4
+      CONFIG: wrangler.hml-avaliacoes.generated.jsonc
+      GOOGLE_CLIENT_ID_HML: 479797786493-7f53066fiqd2166sm04779h66vpbvtgr.apps.googleusercontent.com
+    steps:
+      - name: Verificar credenciais da conta Preview
+        id: creds
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::Secret CLOUDFLARE_PREVIEW_API_TOKEN ausente: homologação não publicada (nada foi criado)."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Testes (obrigatórios antes do deploy)
+        run: npm test
+      - name: Build
+        run: npm run build
+
+      - name: Conferir conta, D1 e R2 (cria só o bucket R2 se faltar; nunca apaga)
+        id: infra
+        run: |
+          set -euo pipefail
+          sub=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | jq -r '.result.subdomain // empty') || { echo "::error::O token CLOUDFLARE_PREVIEW_API_TOKEN não acessa a conta 8b569e83… (Workers)."; exit 1; }
+          if [ -z "$sub" ]; then echo "::error::A conta ainda não tem subdomínio workers.dev (abra Workers & Pages uma vez no painel)."; exit 1; fi
+          origin="https://ebd-manager-avaliacoes-hml.$sub.workers.dev"
+          db_id=$(jq -r '.d1_databases[0].database_id' <(sed -e 's#^\s*//.*##' wrangler.hml-avaliacoes.jsonc))
+          if ! $WRANGLER d1 info "$db_id" >/dev/null 2>&1; then echo "::error::O D1 $db_id não foi encontrado nesta conta ou o token não tem permissão de D1."; exit 1; fi
+          echo "::notice::D1 de homologação encontrado: $db_id"
+          drop_r2=''
+          if ! $WRANGLER r2 bucket list 2>/dev/null | grep -q 'ebd-manager-media-hml'; then
+            if $WRANGLER r2 bucket create ebd-manager-media-hml >/dev/null 2>&1; then
+              echo "::notice::R2 ebd-manager-media-hml criado."
+            else
+              drop_r2='/"r2_buckets"/d'
+              echo "::warning::R2 não habilitado nesta conta: publicado sem armazenamento de imagens de aula."
+            fi
+          fi
+          sed -e "s|__APP_ORIGIN__|$origin|g" ${drop_r2:+-e "$drop_r2"} wrangler.hml-avaliacoes.jsonc > "$CONFIG"
+          echo "origin=$origin" >> "$GITHUB_OUTPUT"
+          echo "::notice::Endereço de homologação: $origin"
+
+      - name: Esquema de autenticação (só homologação), migrations e dados fictícios
+        run: |
+          set -euo pipefail
+          $WRANGLER d1 execute DB --remote -c "$CONFIG" --file d1/hml/0000_auth_bootstrap.sql >/dev/null
+          $WRANGLER d1 migrations apply DB --remote -c "$CONFIG"
+          $WRANGLER d1 execute DB --remote -c "$CONFIG" --file d1/hml/seed-homologacao.sql >/dev/null
+          echo "::notice::Esquema de login, migrations e dados fictícios aplicados no D1 de homologação."
+
+      - name: Publicar ebd-manager-avaliacoes-hml
+        run: $WRANGLER deploy -c "$CONFIG"
+
+      - name: Google OAuth de homologação (client_id validado + client secret aceito pelo Google)
+        env:
+          GS_EBD_HML_GOOGLE_CLIENT_ID: ${{ secrets.EBD_HML_GOOGLE_CLIENT_ID }}
+          GS_EBD_HML_GOOGLE_CLIENT_SECRET: ${{ secrets.EBD_HML_GOOGLE_CLIENT_SECRET }}
+          GS_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GS_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          PREFERRED_SECRET: EBD_HML_GOOGLE_CLIENT_SECRET
+          REDIRECT_URI: ${{ steps.infra.outputs.origin }}/api/auth/google-callback
+        run: |
+          set -euo pipefail
+          python3 scripts/hml-google-oauth.py configure | $WRANGLER secret bulk -c "$CONFIG" >/dev/null
+
+      - name: Promover conta de teste a ADMIN (se o secret EBD_HML_ADMIN_EMAIL existir e a conta já tiver entrado)
+        env:
+          EMAIL: ${{ secrets.EBD_HML_ADMIN_EMAIL }}
+        run: |
+          set -euo pipefail
+          if [ -z "$EMAIL" ]; then echo "::notice::Secret EBD_HML_ADMIN_EMAIL não definido: nenhuma conta promovida."; exit 0; fi
+          case "$EMAIL" in *[\'\"\;\ ]*) echo "::error::E-mail inválido"; exit 1;; esac
+          sed "s|SEU_EMAIL|$EMAIL|" d1/hml/promover-admin.sql > /tmp/promover.sql
+          $WRANGLER d1 execute DB --remote -c "$CONFIG" --file /tmp/promover.sql >/dev/null
+          n=$($WRANGLER d1 execute DB --remote -c "$CONFIG" --json --command "SELECT count(*) AS n FROM pessoas WHERE perfil='ADMIN' AND igreja_id='00000000-0000-4000-8000-00000000a001'" | jq -r '.[0].results[0].n')
+          echo "::notice::Administradores na Igreja Homologação: $n"
+
+      - name: Verificação pós-deploy (banco, esquema de login e avaliações)
+        run: |
+          set -euo pipefail
+          o="${{ steps.infra.outputs.origin }}"
+          for i in 1 2 3 4 5 6; do code=$(curl -s -o /tmp/h.json -w '%{http_code}' "$o/api/health" || true); [ "$code" = 200 ] && break; sleep 5; done
+          echo "::notice::health: $(jq -c '{revision,d1_connected,assessment_tables,auth:{schema_ready:.auth.schema_ready,google_client_id_configured:.auth.google_client_id_configured,google_client_secret_configured:.auth.google_client_secret_configured,request_origin_matches:.auth.request_origin_matches}}' /tmp/h.json)"
+          test "$(jq -r .d1_connected /tmp/h.json)" = true
+          test "$(jq -r .auth.schema_ready /tmp/h.json)" = true
+          code=$(curl -s -o /tmp/a.json -w '%{http_code}' "$o/api/avaliacoes"); echo "::notice::/api/avaliacoes sem sessão: HTTP $code"
+          test "$code" = 401
+
+      - name: Validar a solicitação OAuth no Google e a proteção de state (sem expor credenciais)
+        env:
+          REDIRECT_URI: ${{ steps.infra.outputs.origin }}/api/auth/google-callback
+        run: |
+          set -euo pipefail
+          o="${{ steps.infra.outputs.origin }}"
+          sleep 5
+          loc=$(curl -s -o /dev/null -w '%{redirect_url}' "$o/api/auth/google")
+          python3 scripts/hml-google-oauth.py check "$loc"
+          code=$(curl -s -o /tmp/cb.json -D /tmp/cb.h -w '%{http_code}' "$o/api/auth/google-callback?code=falso&state=forjado")
+          echo "::notice::Retorno com state forjado: HTTP $code, $(jq -r .error /tmp/cb.json)"
+          test "$code" = 400 && grep -q invalid_oauth_state /tmp/cb.json && ! grep -qi 'set-cookie: __Host-ebd_session=[^;]' /tmp/cb.h

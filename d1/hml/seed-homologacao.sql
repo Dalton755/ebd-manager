@@ -1,11 +1,9 @@
--- SOMENTE HOMOLOGAÇÃO. Rode DEPOIS do primeiro login com Google, trocando SEU_EMAIL pelo e-mail usado no login.
--- Cria uma igreja de teste, duas classes, o trimestre atual e torna a sua conta ADMIN dessa igreja. Idempotente.
-INSERT OR IGNORE INTO igrejas(id,nome) VALUES ('0000000000000000000000000000a001','Igreja Homologação');
+-- SOMENTE HOMOLOGAÇÃO. Dados 100% fictícios: uma igreja de teste, outra igreja (para provar o isolamento),
+-- duas classes e o trimestre atual. Idempotente. A promoção da sua conta a ADMIN fica em promover-admin.sql.
+INSERT OR IGNORE INTO igrejas(id,nome) VALUES ('00000000-0000-4000-8000-00000000a001','Igreja Homologação'),('00000000-0000-4000-8000-00000000a002','Outra Igreja (isolamento)');
 INSERT OR IGNORE INTO classes(id,igreja_id,nome,codigo_acesso) VALUES
- ('0000000000000000000000000000c001','0000000000000000000000000000a001','Adultos','90000001'),
- ('0000000000000000000000000000c002','0000000000000000000000000000a001','Jovens','90000002');
+ ('00000000-0000-4000-8000-00000000c001','00000000-0000-4000-8000-00000000a001','Adultos','90000001'),
+ ('00000000-0000-4000-8000-00000000c002','00000000-0000-4000-8000-00000000a001','Jovens','90000002'),
+ ('00000000-0000-4000-8000-00000000c003','00000000-0000-4000-8000-00000000a002','Classe da outra igreja','90000003');
 INSERT OR IGNORE INTO trimestres(id,igreja_id,numero,ano,tema,ativo) VALUES
- ('0000000000000000000000000000d001','0000000000000000000000000000a001',4,2026,'Homologação',1);
-INSERT OR IGNORE INTO pessoas(id,user_id,igreja_id,nome,email,perfil,status)
- SELECT lower(hex(randomblob(16))),u.id,'0000000000000000000000000000a001',u.nome,u.email,'ADMIN','ATIVO'
- FROM usuarios u WHERE u.email='SEU_EMAIL' COLLATE NOCASE;
+ ('00000000-0000-4000-8000-00000000d001','00000000-0000-4000-8000-00000000a001',4,2026,'Homologação',1);

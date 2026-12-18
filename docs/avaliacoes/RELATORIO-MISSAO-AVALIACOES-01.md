@@ -27,7 +27,7 @@ Observação: `migration/ebd-d1-preview` está **atrás** de `main` em algumas c
 ## 3. Funcionalidades implementadas
 
 ### Banco de dados (D1)
-- Migration `0014_avaliacoes.sql`, **não destrutiva** (somente `CREATE ... IF NOT EXISTS`), com 12 tabelas:
+- Migration `0015_avaliacoes.sql`, **não destrutiva** (somente `CREATE ... IF NOT EXISTS`), com 12 tabelas:
   `avaliacoes`, `avaliacao_classes`, `avaliacao_documentos`, `avaliacao_questoes`, `avaliacao_alternativas`, `avaliacao_tentativas`, `avaliacao_respostas`, `avaliacao_correcoes`, `avaliacao_resultados`, `avaliacao_eventos` (auditoria), `avaliacao_notificacoes_enviadas` (controle de duplicidade, Missão 08) e `avaliacao_configuracoes` (visibilidade do ranking, Missão 07).
 - Isolamento por igreja com **chaves estrangeiras compostas** `(igreja_id, id)`: uma avaliação não pode apontar para classe, pessoa, trimestre ou questão de outra igreja nem por erro de código.
 - Restrições: situação, modo de liberação, nota mínima ≤ pontuação máxima, encerramento posterior à liberação, liberação agendada exige data, faixas de duração/tentativas, uma única tentativa em andamento por aluno (índice único parcial), prazo da tentativa posterior ao início.
@@ -63,7 +63,7 @@ Regras de escopo:
 - Mobile first: alvos de toque ≥ 44 px, barra de ações fixa compatível com a navegação inferior, foco visível e contraste adequado.
 
 ## 4. Arquivos criados
-- `d1/migrations/0014_avaliacoes.sql`
+- `d1/migrations/0015_avaliacoes.sql`
 - `worker/assessment-schema.mjs`
 - `worker/assessment-core.mjs`
 - `worker/assessments-preview.mjs`
@@ -91,7 +91,7 @@ Regras de escopo:
 Nenhum arquivo de autenticação, presença, aulas, notificações, financeiro ou configuração (`wrangler.jsonc`) foi alterado.
 
 ## 6. Migrations executadas
-- `0014_avaliacoes.sql` aplicada com sucesso via `wrangler d1 migrations apply --local` (D1 local do Wrangler 4) junto com as migrations 0001–0012 existentes.
+- `0015_avaliacoes.sql` aplicada com sucesso via `wrangler d1 migrations apply --local` (D1 local do Wrangler 4) junto com as migrations 0001–0012 existentes.
 - Homologação: as tabelas são criadas automaticamente na primeira requisição autenticada a `/api/avaliacoes`. Para registrar a migration também em `d1_migrations`, quando desejar: `npx wrangler d1 migrations apply ebd-manager-db-preview --remote` (seguro, por usar `IF NOT EXISTS`).
 - Produção: **nenhuma migration executada**.
 

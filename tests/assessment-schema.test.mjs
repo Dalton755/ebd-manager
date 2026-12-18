@@ -7,12 +7,12 @@ import {ASSESSMENT_SCHEMA, ASSESSMENT_TABLES, ensureAssessmentSchema, resetAsses
 const BASE = ["0001_core.sql", "0004_lessons.sql"];
 const schemaOf = db => db.prepare("SELECT type,name,sql FROM sqlite_master WHERE name LIKE '%avaliac%' ORDER BY name").all();
 
-test("migração versionada 0014 é idêntica ao esquema aplicado pelo Worker", () => {
- const file = readFileSync(new URL("../d1/migrations/0014_avaliacoes.sql", import.meta.url), "utf8");
+test("migração versionada 0015 é idêntica ao esquema aplicado pelo Worker", () => {
+ const file = readFileSync(new URL("../d1/migrations/0015_avaliacoes.sql", import.meta.url), "utf8");
  for (const statement of ASSESSMENT_SCHEMA) assert.ok(file.includes(statement), "instrução ausente na migração: " + statement.slice(0, 60));
  for (const statement of ASSESSMENT_SCHEMA) assert.match(statement, /^CREATE (TABLE|UNIQUE INDEX|INDEX) IF NOT EXISTS /, "a migração só pode criar estruturas");
  assert.doesNotMatch(file, /^\s*(DROP|DELETE|UPDATE|ALTER|INSERT|REPLACE)\b/im, "a migração não pode ser destrutiva");
- const a = createD1([...BASE, "0014_avaliacoes.sql"]);
+ const a = createD1([...BASE, "0015_avaliacoes.sql"]);
  const b = createD1(BASE);
  for (const sql of ASSESSMENT_SCHEMA) b.db.exec(sql);
  assert.deepEqual(schemaOf(a.db), schemaOf(b.db));
@@ -31,7 +31,7 @@ test("esquema sob demanda é idempotente, cria todas as tabelas e preserva dados
   resetAssessmentSchemaCache();
   await ensureAssessmentSchema({DB});
   // Migração versionada aplicada depois da autoatualização também não falha.
-  db.exec(readFileSync(new URL("../d1/migrations/0014_avaliacoes.sql", import.meta.url), "utf8"));
+  db.exec(readFileSync(new URL("../d1/migrations/0015_avaliacoes.sql", import.meta.url), "utf8"));
   assert.equal(db.prepare("SELECT count(*) n FROM avaliacao_eventos").get().n, 1);
   assert.equal(db.prepare("SELECT count(*) n FROM igrejas").get().n, 1);
   assert.equal(db.prepare("PRAGMA foreign_key_check").all().length, 0);
@@ -39,7 +39,7 @@ test("esquema sob demanda é idempotente, cria todas as tabelas e preserva dados
 });
 
 test("restrições de integridade rejeitam dados inconsistentes", () => {
- const {db} = createD1([...BASE, "0014_avaliacoes.sql"]);
+ const {db} = createD1([...BASE, "0015_avaliacoes.sql"]);
  try {
   db.exec("INSERT INTO igrejas(id,nome) VALUES ('ig','A'),('ig2','B')");
   db.exec("INSERT INTO pessoas(id,igreja_id,nome,email,perfil,status) VALUES ('p1','ig','Prof','p1@x','PROFESSOR','ATIVO'),('p2','ig2','Outro','p2@x','PROFESSOR','ATIVO')");

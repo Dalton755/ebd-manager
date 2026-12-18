@@ -1,0 +1,32 @@
+// HOMOLOGAÇÃO do módulo de Avaliações na conta Cloudflare "Preview" (Missão 01.1).
+// Publicada somente pelo workflow .github/workflows/deploy-hml-avaliacoes.yml, que troca __APP_ORIGIN__ pelo endereço
+// workers.dev da conta. Produção continua em wrangler.jsonc e não é tocada por este arquivo.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ebd-manager-avaliacoes-hml",
+  "account_id": "8b569e836f8baded2d05378265c9bc0e",
+  "compatibility_date": "2026-10-25",
+  "main": "worker/d1-preview.mjs",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/api"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ebd-manager-db-preview-v2",
+      "database_id": "73e9787f-cbb0-4a3f-b4c4-63c76027c35d",
+      "migrations_dir": "d1/migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "ebd-manager-media-hml" }],
+  // Sem Cron Trigger, sem service binding do Kerygma e sem chaves do Asaas: nenhum lembrete ou cobrança real sai daqui.
+  "vars": {
+    "ENVIRONMENT": "hml",
+    "APP_ORIGIN": "__APP_ORIGIN__"
+  }
+}

@@ -1,5 +1,6 @@
-const ORIGIN = "https://ebd-manager-d1-preview.rochadalton00.workers.dev";
-const CALLBACK = ORIGIN + "/api/auth/google-callback";
+const DEFAULT_ORIGIN = "https://ebd-manager-d1-preview.rochadalton00.workers.dev";
+// A homologação na conta Preview informa o próprio endereço em APP_ORIGIN (variável do wrangler, não secreta).
+export const originOf = env => typeof env?.APP_ORIGIN === "string" && /^https:\/\/[a-z0-9.-]+$/.test(env.APP_ORIGIN) ? env.APP_ORIGIN : DEFAULT_ORIGIN;
 const SESSION = "__Host-ebd_session";
 const OAUTH = "__Host-ebd_oauth";
 const DAY = 86400;
@@ -18,6 +19,7 @@ export async function getSession(req,env) {
 const AUTH_COLUMNS={usuarios:["id","google_id","email","nome","foto_url","ativo","ultimo_acesso"],sessoes:["id","usuario_id","token_hash","expira_em"],pessoas:["id","user_id","igreja_id","classe_id","nome","email","telefone","perfil","status","ativo","senha_temporaria","criado_em"]};
 // Diagnóstico do esquema e da configuração de login, sem valores de secrets nem dados pessoais.
 export async function authDiagnostics(req,env){
+  const ORIGIN=originOf(env);
   const out={oauth_origin:ORIGIN,request_origin_matches:new URL(req.url).origin===ORIGIN,google_client_id_configured:!!env.GOOGLE_CLIENT_ID,google_client_secret_configured:!!env.GOOGLE_CLIENT_SECRET,tables:{},missing_columns:{},google_id_unique:false,schema_ready:false};
   for(const [table,cols] of Object.entries(AUTH_COLUMNS)){
     const info=(await env.DB.prepare("PRAGMA table_info("+table+")").all()).results;
@@ -49,6 +51,7 @@ export function authFailureReason(e){
   return "unexpected";
 }
 export async function auth(req,env) {
+  const ORIGIN=originOf(env), CALLBACK=ORIGIN+"/api/auth/google-callback";
   const url=new URL(req.url);
   if(url.origin!==ORIGIN) return json({error:"invalid_origin"},403);
   if(!env.DB) return json({error:"database_unavailable"},503);

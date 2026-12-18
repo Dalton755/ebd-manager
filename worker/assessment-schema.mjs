@@ -1,6 +1,6 @@
 // Esquema do módulo de Avaliações (Cloudflare D1).
 // Idempotente e não destrutivo: apenas CREATE ... IF NOT EXISTS.
-// A mesma definição está versionada em d1/migrations/0014_avaliacoes.sql
+// A mesma definição está versionada em d1/migrations/0015_avaliacoes.sql
 // (tests/assessment-schema.test.mjs garante que ambas permaneçam idênticas).
 // O Worker aplica estas instruções sob demanda porque a publicação via
 // Workers Builds não executa `wrangler d1 migrations apply`.

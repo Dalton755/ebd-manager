@@ -305,8 +305,8 @@ CREATE TABLE platform_finance_locks (id TEXT PRIMARY KEY, token TEXT NOT NULL, e
 CREATE INDEX idx_contribution_reconcile ON platform_contributions(last_reconciled_at);
 CREATE INDEX idx_contribution_paid ON platform_contribution_payments(paid_at,provider_status);
 
--- >>> 0014_avaliacoes.sql
--- EBD Manager: módulo de Avaliações (Missão 01).
+-- >>> 0015_avaliacoes.sql
+-- EBD Manager: módulo de Avaliações (Missão 01; numerada 0015 porque 0014 está reservada para a integração ADVE).
 -- Não destrutiva: somente CREATE ... IF NOT EXISTS. Nenhum dado é alterado ou removido.
 -- Fonte única: worker/assessment-schema.mjs (o Worker aplica o mesmo esquema sob demanda).
 CREATE TABLE IF NOT EXISTS avaliacoes (
@@ -535,4 +535,4 @@ INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0009_notifications.sql');
 INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0010_push.sql');
 INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0011_contributions.sql');
 INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0012_contribution_operations.sql');
-INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0014_avaliacoes.sql');
+INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0015_avaliacoes.sql');
