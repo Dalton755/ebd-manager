@@ -115,6 +115,9 @@ jobs:
           code=$(curl -s -o /tmp/a.json -w '%{http_code}' "$o/api/avaliacoes"); echo "::notice::/api/avaliacoes sem sessão: HTTP $code"
           test "$code" = 401
 
+      - name: Permissões ponta a ponta na homologação (perfis fictícios e sessões temporárias)
+        run: node scripts/hml-smoke-permissoes.mjs "${{ steps.infra.outputs.origin }}" "$CONFIG"
+
       - name: Validar a solicitação OAuth no Google e a proteção de state (sem expor credenciais)
         env:
           REDIRECT_URI: ${{ steps.infra.outputs.origin }}/api/auth/google-callback

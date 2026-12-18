@@ -1,0 +1,88 @@
+// Teste ponta a ponta de permissões na HOMOLOGAÇÃO publicada (Missão 01.1).
+// Cria pessoas fictícias e sessões temporárias com tokens aleatórios gerados aqui (nunca impressos nem versionados),
+// exercita a API real com cada perfil e, ao final, apaga somente essas sessões temporárias.
+// Uso (no workflow): node scripts/hml-smoke-permissoes.mjs <origin> <arquivo wrangler>
+import {execFileSync} from "node:child_process";
+import {createHash, randomBytes} from "node:crypto";
+import {writeFileSync} from "node:fs";
+
+const [origin, config] = process.argv.slice(2);
+if (!/^https:\/\/[a-z0-9.-]+$/.test(origin || "") || !config) { console.error("uso: origin config"); process.exit(2); }
+const IG_A = "00000000-0000-4000-8000-00000000a001", IG_B = "00000000-0000-4000-8000-00000000a002";
+const ADULTOS = "00000000-0000-4000-8000-00000000c001", JOVENS = "00000000-0000-4000-8000-00000000c002";
+const PEOPLE = {
+ admin: [IG_A, "ADMIN", null], super: [IG_A, "SUPERINTENDENTE", null], prof: [IG_A, "PROFESSOR", ADULTOS],
+ aluno: [IG_A, "ALUNO", ADULTOS], aluno2: [IG_A, "ALUNO", JOVENS], adminB: [IG_B, "ADMIN", null]
+};
+const q = v => v === null ? "NULL" : "'" + String(v).replace(/'/g, "''") + "'";
+// SMOKE_LOCAL_PERSIST e SMOKE_TARGET existem só para ensaiar o script localmente (wrangler dev).
+const target = process.env.SMOKE_TARGET || origin;
+const where = process.env.SMOKE_LOCAL_PERSIST ? ["--local", "--persist-to", process.env.SMOKE_LOCAL_PERSIST] : ["--remote"];
+const d1 = sqlFile => execFileSync(process.env.SMOKE_WRANGLER || "npx", [...(process.env.SMOKE_WRANGLER ? [] : ["--yes", "wrangler@4"]), "d1", "execute", "DB", ...where, "-c", config, "--file", sqlFile], {stdio: ["ignore", "ignore", "inherit"]});
+const tokens = {};
+const expires = new Date(Date.now() + 15 * 60000).toISOString();
+let sql = "";
+let n = 0;
+for (const [name, [church, perfil, classe]] of Object.entries(PEOPLE)) {
+ n++;
+ const token = randomBytes(32).toString("base64url");
+ tokens[name] = token;
+ const uid = "smoke-u-" + name, pid = "00000000-0000-4000-8000-0000000e00" + String(n).padStart(2, "0");
+ const email = "smoke-" + name.toLowerCase() + "@exemplo.invalid";
+ sql += `INSERT OR IGNORE INTO usuarios(id,email,nome,ativo) VALUES (${q(uid)},${q(email)},${q("Teste " + name)},1);\n`;
+ sql += `INSERT OR IGNORE INTO pessoas(id,user_id,igreja_id,classe_id,nome,email,perfil,status) VALUES (${q(pid)},${q(uid)},${q(church)},${q(classe)},${q("Teste " + name)},${q(email)},${q(perfil)},'ATIVO');\n`;
+ sql += `INSERT INTO sessoes(id,usuario_id,token_hash,expira_em) VALUES (${q("smoke-s-" + name + "-" + Date.now())},${q(uid)},${q(createHash("sha256").update(token).digest("base64url"))},${q(expires)});\n`;
+}
+writeFileSync("/tmp/smoke-setup.sql", sql);
+writeFileSync("/tmp/smoke-cleanup.sql", "DELETE FROM sessoes WHERE id LIKE 'smoke-s-%';\n");
+
+const results = [];
+const check = (label, ok, extra = "") => { results.push(ok); console.log((ok ? "::notice::OK " : "::error::FALHOU ") + label + (extra ? " — " + extra : "")); };
+async function call(who, method, path, body, headers = {}) {
+ const h = {Cookie: "__Host-ebd_session=" + tokens[who], ...(method !== "GET" ? {Origin: origin} : {}), ...headers};
+ if (body !== undefined) h["Content-Type"] = "application/json";
+ const r = await fetch(target + path, {method, headers: h, body: body === undefined ? undefined : JSON.stringify(body)});
+ return {status: r.status, body: await r.json().catch(() => ({}))};
+}
+
+try {
+ d1("/tmp/smoke-setup.sql");
+ const profile = await call("admin", "GET", "/api/auth/profile");
+ check("sessão válida e perfil ADMIN em /api/auth/profile", profile.status === 200 && profile.body.pessoa?.perfil === "ADMIN", "HTTP " + profile.status);
+ const scope = {};
+ for (const who of Object.keys(PEOPLE)) scope[who] = (await call(who, "GET", "/api/avaliacoes/escopo")).body;
+ check("admin vê as 2 classes da igreja", scope.admin.classes?.length === 2);
+ check("superintendente vê as 2 classes da igreja", scope.super.classes?.length === 2);
+ check("professor vê apenas a própria classe", JSON.stringify(scope.prof.classes?.map(c => c.id)) === JSON.stringify([ADULTOS]));
+ check("aluno recebe menu restrito e não pode criar", scope.aluno.capacidades?.criar === false && scope.aluno.menu?.length === 4);
+ check("admin de outra igreja não vê classes da igreja A", (scope.adminB.classes ?? []).every(c => c.id !== ADULTOS && c.id !== JOVENS));
+
+ const key = "smoke" + randomBytes(8).toString("hex");
+ const input = {titulo: "Teste automático de homologação", classes: [ADULTOS], duracao_minutos: 20};
+ const [c1, c2] = await Promise.all([call("prof", "POST", "/api/avaliacoes", input, {"Idempotency-Key": key}), call("prof", "POST", "/api/avaliacoes", input, {"Idempotency-Key": key})]);
+ const id = c1.body.id;
+ check("professor cria avaliação para a própria classe", [c1.status, c2.status].includes(201), "HTTP " + c1.status + "/" + c2.status);
+ check("envio duplicado gera uma única avaliação", id && c1.body.id === c2.body.id);
+ check("professor não cria para classe de outro professor", (await call("prof", "POST", "/api/avaliacoes", {...input, classes: [JOVENS]})).status === 400);
+ check("aluno não cria avaliação", (await call("aluno", "POST", "/api/avaliacoes", input)).status === 403);
+ check("aluno não vê rascunho da própria classe", (await call("aluno", "GET", "/api/avaliacoes/" + id)).status === 404);
+ check("aluno de outra classe não vê a avaliação", (await call("aluno2", "GET", "/api/avaliacoes/" + id)).status === 404);
+ check("admin de outra igreja não vê a avaliação", (await call("adminB", "GET", "/api/avaliacoes/" + id)).status === 404);
+ check("admin de outra igreja não altera a avaliação", (await call("adminB", "PATCH", "/api/avaliacoes/" + id, {versao: 1, titulo: "Invasão"})).status === 404);
+ const upd = await call("super", "PATCH", "/api/avaliacoes/" + id, {versao: 1, titulo: "Teste automático (editado)"});
+ check("superintendente edita com controle de versão", upd.status === 200 && upd.body.versao === 2, "HTTP " + upd.status);
+ check("versão desatualizada é recusada", (await call("admin", "PATCH", "/api/avaliacoes/" + id, {versao: 1, titulo: "x y z"})).status === 409);
+ const ev = await call("admin", "GET", "/api/avaliacoes/" + id + "/eventos");
+ check("auditoria registra criação e alteração", ev.status === 200 && ev.body.items?.length === 2);
+ const arch = await call("admin", "POST", "/api/avaliacoes/" + id + "/arquivar", {versao: 2});
+ check("administrador arquiva sem apagar", arch.status === 200 && arch.body.status === "ARQUIVADA");
+ check("sem sessão a API responde 401", (await fetch(target + "/api/avaliacoes")).status === 401);
+ check("origem estranha é recusada", (await call("admin", "POST", "/api/avaliacoes", input, {Origin: "https://malicioso.example"})).status === 403);
+} catch (e) {
+ check("execução do teste", false, e?.message ?? String(e));
+} finally {
+ try { d1("/tmp/smoke-cleanup.sql"); console.log("::notice::Sessões temporárias removidas."); } catch { console.log("::warning::Não foi possível remover as sessões temporárias (expiram em 15 minutos)."); }
+}
+const ok = results.filter(Boolean).length;
+console.log(`::notice::Permissões em homologação: ${ok}/${results.length} verificações aprovadas.`);
+process.exit(ok === results.length ? 0 : 1);
