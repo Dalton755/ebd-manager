@@ -1,0 +1,215 @@
+-- EBD Manager: módulo de Avaliações (Missão 01).
+-- Não destrutiva: somente CREATE ... IF NOT EXISTS. Nenhum dado é alterado ou removido.
+-- Fonte única: worker/assessment-schema.mjs (o Worker aplica o mesmo esquema sob demanda).
+CREATE TABLE IF NOT EXISTS avaliacoes (
+ id TEXT PRIMARY KEY NOT NULL,
+ igreja_id TEXT NOT NULL REFERENCES igrejas(id),
+ congregacao_id TEXT REFERENCES congregacoes(id),
+ trimestre_id TEXT,
+ aula_id TEXT REFERENCES aulas(id),
+ titulo TEXT NOT NULL CHECK(length(titulo) BETWEEN 3 AND 200),
+ descricao TEXT NOT NULL DEFAULT '' CHECK(length(descricao)<=5000),
+ instrucoes TEXT NOT NULL DEFAULT '' CHECK(length(instrucoes)<=5000),
+ status TEXT NOT NULL DEFAULT 'RASCUNHO' CHECK(status IN ('RASCUNHO','AGENDADA','LIBERADA','ENCERRADA','ARQUIVADA')),
+ modo_liberacao TEXT NOT NULL DEFAULT 'MANUAL' CHECK(modo_liberacao IN ('MANUAL','AGENDADA')),
+ libera_em TEXT,
+ encerra_em TEXT,
+ duracao_minutos INTEGER CHECK(duracao_minutos IS NULL OR duracao_minutos BETWEEN 1 AND 600),
+ tentativas_max INTEGER NOT NULL DEFAULT 1 CHECK(tentativas_max BETWEEN 1 AND 10),
+ pontuacao_maxima REAL NOT NULL DEFAULT 10 CHECK(pontuacao_maxima>0 AND pontuacao_maxima<=1000),
+ nota_minima REAL NOT NULL DEFAULT 6 CHECK(nota_minima>=0),
+ embaralhar_questoes INTEGER NOT NULL DEFAULT 0 CHECK(embaralhar_questoes IN (0,1)),
+ embaralhar_alternativas INTEGER NOT NULL DEFAULT 0 CHECK(embaralhar_alternativas IN (0,1)),
+ exibicao_resultado TEXT NOT NULL DEFAULT 'APOS_ENCERRAMENTO' CHECK(exibicao_resultado IN ('IMEDIATA','APOS_ENCERRAMENTO','MANUAL')),
+ resultado_publicado_em TEXT,
+ permite_biblia INTEGER NOT NULL DEFAULT 1 CHECK(permite_biblia IN (0,1)),
+ liberada_em TEXT,
+ encerrada_em TEXT,
+ criado_por TEXT NOT NULL,
+ atualizado_por TEXT NOT NULL,
+ chave_idempotencia TEXT,
+ operacao_id TEXT,
+ versao INTEGER NOT NULL DEFAULT 1 CHECK(versao>=1),
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ UNIQUE(igreja_id,id),
+ CHECK(nota_minima<=pontuacao_maxima),
+ CHECK(encerra_em IS NULL OR libera_em IS NULL OR encerra_em>libera_em),
+ CHECK(modo_liberacao='MANUAL' OR libera_em IS NOT NULL),
+ FOREIGN KEY (igreja_id,criado_por) REFERENCES pessoas(igreja_id,id),
+ FOREIGN KEY (igreja_id,atualizado_por) REFERENCES pessoas(igreja_id,id),
+ FOREIGN KEY (igreja_id,trimestre_id) REFERENCES trimestres(igreja_id,id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_avaliacoes_idempotencia ON avaliacoes(igreja_id,criado_por,chave_idempotencia) WHERE chave_idempotencia IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_avaliacoes_igreja_status ON avaliacoes(igreja_id,status,updated_at);
+CREATE INDEX IF NOT EXISTS idx_avaliacoes_agenda ON avaliacoes(status,libera_em,encerra_em);
+CREATE INDEX IF NOT EXISTS idx_avaliacoes_trimestre ON avaliacoes(igreja_id,trimestre_id);
+CREATE TABLE IF NOT EXISTS avaliacao_classes (
+ avaliacao_id TEXT NOT NULL,
+ igreja_id TEXT NOT NULL,
+ classe_id TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ PRIMARY KEY (avaliacao_id,classe_id),
+ FOREIGN KEY (igreja_id,avaliacao_id) REFERENCES avaliacoes(igreja_id,id) ON DELETE CASCADE,
+ FOREIGN KEY (igreja_id,classe_id) REFERENCES classes(igreja_id,id)
+);
+CREATE INDEX IF NOT EXISTS idx_avaliacao_classes_classe ON avaliacao_classes(igreja_id,classe_id);
+CREATE TABLE IF NOT EXISTS avaliacao_documentos (
+ id TEXT PRIMARY KEY NOT NULL,
+ igreja_id TEXT NOT NULL,
+ avaliacao_id TEXT,
+ origem TEXT NOT NULL CHECK(origem IN ('PDF','DOCX','GOOGLE_DOCS')),
+ r2_chave TEXT NOT NULL UNIQUE,
+ nome_original TEXT NOT NULL CHECK(length(nome_original)<=255),
+ tipo_mime TEXT NOT NULL,
+ tamanho_bytes INTEGER NOT NULL CHECK(tamanho_bytes>0),
+ sha256 TEXT NOT NULL,
+ status_extracao TEXT NOT NULL DEFAULT 'PENDENTE' CHECK(status_extracao IN ('PENDENTE','CONCLUIDA','SEM_TEXTO','FALHOU')),
+ texto_extraido TEXT,
+ mensagem_extracao TEXT,
+ enviado_por TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ UNIQUE(igreja_id,id),
+ FOREIGN KEY (igreja_id,avaliacao_id) REFERENCES avaliacoes(igreja_id,id),
+ FOREIGN KEY (igreja_id,enviado_por) REFERENCES pessoas(igreja_id,id)
+);
+CREATE INDEX IF NOT EXISTS idx_avaliacao_documentos_avaliacao ON avaliacao_documentos(igreja_id,avaliacao_id);
+CREATE TABLE IF NOT EXISTS avaliacao_questoes (
+ id TEXT PRIMARY KEY NOT NULL,
+ igreja_id TEXT NOT NULL,
+ avaliacao_id TEXT,
+ origem_questao_id TEXT,
+ documento_id TEXT,
+ tipo TEXT NOT NULL CHECK(tipo IN ('MULTIPLA_UMA','MULTIPLA_VARIAS','VERDADEIRO_FALSO','DISCURSIVA','LACUNAS')),
+ enunciado TEXT NOT NULL CHECK(length(enunciado) BETWEEN 1 AND 10000),
+ pontuacao REAL NOT NULL DEFAULT 1 CHECK(pontuacao>=0 AND pontuacao<=1000),
+ referencia_biblica TEXT CHECK(referencia_biblica IS NULL OR length(referencia_biblica)<=200),
+ explicacao TEXT CHECK(explicacao IS NULL OR length(explicacao)<=10000),
+ resposta_esperada TEXT CHECK(resposta_esperada IS NULL OR length(resposta_esperada)<=10000),
+ lacunas_json TEXT,
+ ordem INTEGER NOT NULL DEFAULT 0,
+ obrigatoria INTEGER NOT NULL DEFAULT 1 CHECK(obrigatoria IN (0,1)),
+ no_banco INTEGER NOT NULL DEFAULT 1 CHECK(no_banco IN (0,1)),
+ criado_por TEXT NOT NULL,
+ versao INTEGER NOT NULL DEFAULT 1 CHECK(versao>=1),
+ excluida_em TEXT,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ UNIQUE(igreja_id,id),
+ FOREIGN KEY (igreja_id,avaliacao_id) REFERENCES avaliacoes(igreja_id,id),
+ FOREIGN KEY (igreja_id,documento_id) REFERENCES avaliacao_documentos(igreja_id,id),
+ FOREIGN KEY (igreja_id,criado_por) REFERENCES pessoas(igreja_id,id)
+);
+CREATE INDEX IF NOT EXISTS idx_avaliacao_questoes_avaliacao ON avaliacao_questoes(igreja_id,avaliacao_id,ordem);
+CREATE INDEX IF NOT EXISTS idx_avaliacao_questoes_banco ON avaliacao_questoes(igreja_id,no_banco,tipo);
+CREATE TABLE IF NOT EXISTS avaliacao_alternativas (
+ id TEXT PRIMARY KEY NOT NULL,
+ igreja_id TEXT NOT NULL,
+ questao_id TEXT NOT NULL,
+ texto TEXT NOT NULL CHECK(length(texto) BETWEEN 1 AND 2000),
+ correta INTEGER NOT NULL DEFAULT 0 CHECK(correta IN (0,1)),
+ ordem INTEGER NOT NULL DEFAULT 0,
+ created_at TEXT NOT NULL,
+ FOREIGN KEY (igreja_id,questao_id) REFERENCES avaliacao_questoes(igreja_id,id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_avaliacao_alternativas_questao ON avaliacao_alternativas(questao_id,ordem);
+CREATE TABLE IF NOT EXISTS avaliacao_tentativas (
+ id TEXT PRIMARY KEY NOT NULL,
+ igreja_id TEXT NOT NULL,
+ avaliacao_id TEXT NOT NULL,
+ pessoa_id TEXT NOT NULL,
+ numero INTEGER NOT NULL CHECK(numero>=1),
+ status TEXT NOT NULL DEFAULT 'EM_ANDAMENTO' CHECK(status IN ('EM_ANDAMENTO','ENVIADA','EXPIRADA','PENDENTE_CORRECAO','CORRIGIDA','ANULADA')),
+ iniciada_em TEXT NOT NULL,
+ prazo_em TEXT,
+ finalizada_em TEXT,
+ finalizacao TEXT CHECK(finalizacao IS NULL OR finalizacao IN ('ALUNO','AUTOMATICA','RESPONSAVEL')),
+ ordem_questoes_json TEXT NOT NULL DEFAULT '[]',
+ pontuacao_obtida REAL,
+ nota REAL,
+ aprovado INTEGER CHECK(aprovado IS NULL OR aprovado IN (0,1)),
+ versao INTEGER NOT NULL DEFAULT 1 CHECK(versao>=1),
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ UNIQUE(igreja_id,id),
+ UNIQUE(avaliacao_id,pessoa_id,numero),
+ CHECK(prazo_em IS NULL OR prazo_em>iniciada_em),
+ FOREIGN KEY (igreja_id,avaliacao_id) REFERENCES avaliacoes(igreja_id,id),
+ FOREIGN KEY (igreja_id,pessoa_id) REFERENCES pessoas(igreja_id,id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_avaliacao_tentativa_aberta ON avaliacao_tentativas(avaliacao_id,pessoa_id) WHERE status='EM_ANDAMENTO';
+CREATE INDEX IF NOT EXISTS idx_avaliacao_tentativas_prazo ON avaliacao_tentativas(status,prazo_em);
+CREATE INDEX IF NOT EXISTS idx_avaliacao_tentativas_pessoa ON avaliacao_tentativas(igreja_id,pessoa_id,created_at);
+CREATE TABLE IF NOT EXISTS avaliacao_respostas (
+ id TEXT PRIMARY KEY NOT NULL,
+ igreja_id TEXT NOT NULL,
+ tentativa_id TEXT NOT NULL,
+ questao_id TEXT NOT NULL,
+ resposta_json TEXT NOT NULL DEFAULT 'null',
+ marcada_revisao INTEGER NOT NULL DEFAULT 0 CHECK(marcada_revisao IN (0,1)),
+ sequencia_cliente INTEGER NOT NULL DEFAULT 0,
+ correta INTEGER CHECK(correta IS NULL OR correta IN (0,1)),
+ pontuacao_automatica REAL,
+ salva_em TEXT NOT NULL,
+ UNIQUE(igreja_id,id),
+ UNIQUE(tentativa_id,questao_id),
+ FOREIGN KEY (igreja_id,tentativa_id) REFERENCES avaliacao_tentativas(igreja_id,id) ON DELETE CASCADE,
+ FOREIGN KEY (igreja_id,questao_id) REFERENCES avaliacao_questoes(igreja_id,id)
+);
+CREATE TABLE IF NOT EXISTS avaliacao_correcoes (
+ id TEXT PRIMARY KEY NOT NULL,
+ igreja_id TEXT NOT NULL,
+ resposta_id TEXT NOT NULL UNIQUE,
+ corretor_id TEXT NOT NULL,
+ pontuacao REAL NOT NULL CHECK(pontuacao>=0),
+ comentario TEXT CHECK(comentario IS NULL OR length(comentario)<=5000),
+ versao INTEGER NOT NULL DEFAULT 1 CHECK(versao>=1),
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ FOREIGN KEY (igreja_id,resposta_id) REFERENCES avaliacao_respostas(igreja_id,id) ON DELETE CASCADE,
+ FOREIGN KEY (igreja_id,corretor_id) REFERENCES pessoas(igreja_id,id)
+);
+CREATE TABLE IF NOT EXISTS avaliacao_resultados (
+ id TEXT PRIMARY KEY NOT NULL,
+ igreja_id TEXT NOT NULL,
+ avaliacao_id TEXT NOT NULL,
+ pessoa_id TEXT NOT NULL,
+ tentativa_id TEXT NOT NULL,
+ pontuacao REAL,
+ nota REAL,
+ aprovado INTEGER CHECK(aprovado IS NULL OR aprovado IN (0,1)),
+ status TEXT NOT NULL DEFAULT 'PENDENTE' CHECK(status IN ('PENDENTE','PARCIAL','FINAL')),
+ tempo_segundos INTEGER,
+ publicado_em TEXT,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ UNIQUE(avaliacao_id,pessoa_id),
+ FOREIGN KEY (igreja_id,avaliacao_id) REFERENCES avaliacoes(igreja_id,id),
+ FOREIGN KEY (igreja_id,pessoa_id) REFERENCES pessoas(igreja_id,id),
+ FOREIGN KEY (igreja_id,tentativa_id) REFERENCES avaliacao_tentativas(igreja_id,id)
+);
+CREATE INDEX IF NOT EXISTS idx_avaliacao_resultados_ranking ON avaliacao_resultados(igreja_id,avaliacao_id,nota DESC);
+CREATE TABLE IF NOT EXISTS avaliacao_eventos (
+ id TEXT PRIMARY KEY NOT NULL,
+ igreja_id TEXT NOT NULL REFERENCES igrejas(id),
+ avaliacao_id TEXT,
+ pessoa_id TEXT,
+ tipo TEXT NOT NULL,
+ detalhes_json TEXT NOT NULL DEFAULT '{}',
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_avaliacao_eventos_avaliacao ON avaliacao_eventos(igreja_id,avaliacao_id,created_at);
+CREATE TABLE IF NOT EXISTS avaliacao_notificacoes_enviadas (
+ chave TEXT PRIMARY KEY NOT NULL,
+ igreja_id TEXT NOT NULL REFERENCES igrejas(id),
+ avaliacao_id TEXT NOT NULL,
+ tipo TEXT NOT NULL,
+ created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS avaliacao_configuracoes (
+ igreja_id TEXT PRIMARY KEY NOT NULL REFERENCES igrejas(id),
+ ranking_visivel_alunos TEXT NOT NULL DEFAULT 'OCULTO' CHECK(ranking_visivel_alunos IN ('OCULTO','POSICAO_PROPRIA','TOP_ANONIMO','COMPLETO')),
+ atualizado_por TEXT,
+ updated_at TEXT NOT NULL
+);

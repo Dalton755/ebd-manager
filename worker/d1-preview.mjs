@@ -3,6 +3,7 @@ import {campaignApi,dispatchCampaigns} from "./campaigns-preview.mjs";
 import {dispatchReminders,reminderSettings} from "./reminders-preview.mjs";
 import {pushApi,dispatchPush} from "./push-preview.mjs";
 import { notifications } from "./notifications-preview.mjs";
+import { assessments } from "./assessments-preview.mjs";
 import { dashboard } from "./dashboard-preview.mjs";
 import { studentPortal } from "./student-portal-preview.mjs";
 import { attendance } from "./attendance-preview.mjs";
@@ -59,6 +60,7 @@ export default {
     if (pathname === "/api/reminder-settings") return reminderSettings(request,env);
     if (pathname === "/api/notification-campaigns") return campaignApi(request,env);
     if (pathname === "/api/notifications" || pathname.startsWith("/api/notifications/")) return notifications(request, env);
+    if (pathname === "/api/avaliacoes" || pathname.startsWith("/api/avaliacoes/")) return assessments(request, env);
     if (pathname === "/api/dashboard/overview") return dashboard(request, env);
     if (pathname === "/api/student/overview") return studentPortal(request, env);
     if (pathname.startsWith("/api/attendance/")) return attendance(request, env);
