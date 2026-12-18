@@ -53,7 +53,9 @@ test("atualização parcial preserva valores atuais", () => {
 test("validação de classes", () => {
  assert.ok(validateClassIds([]).errors);
  assert.ok(validateClassIds("x").errors);
- assert.ok(validateClassIds(["nao-e-uuid"]).errors);
+ assert.ok(validateClassIds(["com espaco"]).errors);
+ assert.ok(validateClassIds(["x' OR 1=1 --"]).errors);
+ assert.deepEqual(validateClassIds(["classe-hml-jovens"]).ids, ["classe-hml-jovens"]);
  const id = "11111111-1111-4111-8111-111111111111";
  assert.deepEqual(validateClassIds([id, id]).ids, [id]);
 });

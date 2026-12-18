@@ -113,7 +113,7 @@ test("isolamento entre igrejas e restrição entre classes", async () => {
   assert.equal((await call("prof2", "PATCH", "/api/avaliacoes/" + body.id, {versao: 1, titulo: "Alterada"})).status, 404);
   assert.equal((await call("superA", "GET", "/api/avaliacoes")).body.items.length, 1);
   assert.equal((await call("adminA", "GET", "/api/avaliacoes/" + body.id)).body.pode_editar, true);
-  assert.equal((await call("adminA", "GET", "/api/avaliacoes/eventos")).status, 400);
+  assert.equal((await call("adminA", "GET", "/api/avaliacoes/eventos")).status, 404);
  } finally { db.close(); }
 });
 
@@ -192,7 +192,8 @@ test("entradas maliciosas não quebram a API", async () => {
  try {
   assert.equal((await call("adminA", "GET", "/api/avaliacoes/' OR 1=1 --")).status, 400);
   assert.equal((await call("adminA", "GET", "/api/avaliacoes?status=RASCUNHO'--")).status, 400);
-  assert.equal((await call("adminA", "GET", "/api/avaliacoes?classe_id=x")).status, 400);
+  assert.equal((await call("adminA", "GET", "/api/avaliacoes?classe_id=x%27--")).status, 400);
+  assert.equal((await call("adminA", "GET", "/api/avaliacoes?classe_id=" + "a".repeat(65))).status, 400);
   assert.equal((await call("adminA", "POST", "/api/avaliacoes", [1, 2])).status, 400);
   assert.equal((await call("adminA", "POST", "/api/avaliacoes", newAssessment(), {"Idempotency-Key": "curta"})).status, 400);
   const created = await call("adminA", "POST", "/api/avaliacoes", newAssessment({titulo: "<script>alert(1)</script>"}));

@@ -90,17 +90,22 @@ jobs:
           set -euo pipefail
           python3 scripts/hml-google-oauth.py configure | $WRANGLER secret bulk -c "$CONFIG" >/dev/null
 
-      - name: Promover conta de teste a ADMIN (se o secret EBD_HML_ADMIN_EMAIL existir e a conta já tiver entrado)
+      - name: Vincular a conta do Product Owner como ADMIN (secret EBD_HML_ADMIN_EMAIL)
         env:
           EMAIL: ${{ secrets.EBD_HML_ADMIN_EMAIL }}
+          # Igreja escolhida pelo Product Owner em 18/12/2026 para a conta administrativa de homologação.
+          IGREJA_ALVO: igreja-hml-adve
         run: |
           set -euo pipefail
-          if [ -z "$EMAIL" ]; then echo "::notice::Secret EBD_HML_ADMIN_EMAIL não definido: nenhuma conta promovida."; exit 0; fi
+          if [ -z "$EMAIL" ]; then echo "::notice::Secret EBD_HML_ADMIN_EMAIL não definido: nenhuma conta vinculada."; exit 0; fi
+          echo "::add-mask::$EMAIL"
           case "$EMAIL" in *[\'\"\;\ ]*) echo "::error::E-mail inválido"; exit 1;; esac
-          sed "s|SEU_EMAIL|$EMAIL|" d1/hml/promover-admin.sql > /tmp/promover.sql
+          diag() { $WRANGLER d1 execute DB --remote -c "$CONFIG" --json --command "SELECT (SELECT count(*) FROM usuarios WHERE email='$EMAIL' COLLATE NOCASE) AS usuarios, (SELECT count(*) FROM pessoas p JOIN usuarios u ON u.id=p.user_id WHERE u.email='$EMAIL' COLLATE NOCASE) AS pessoas, (SELECT group_concat(p.igreja_id||':'||p.perfil||':'||p.status||':'||p.ativo) FROM pessoas p JOIN usuarios u ON u.id=p.user_id WHERE u.email='$EMAIL' COLLATE NOCASE) AS vinculos, (SELECT count(*) FROM pessoas WHERE email='$EMAIL' COLLATE NOCASE AND (user_id IS NULL OR user_id NOT IN (SELECT id FROM usuarios WHERE email='$EMAIL' COLLATE NOCASE))) AS pessoas_mesmo_email_sem_vinculo, (SELECT count(*) FROM autorizacoes_acesso a JOIN usuarios u ON u.id=a.usuario_id WHERE u.email='$EMAIL' COLLATE NOCASE AND a.status='PENDENTE') AS pedidos_pendentes, (SELECT count(*) FROM igrejas WHERE id='$IGREJA_ALVO' AND ativa=1) AS igreja_alvo" | jq -c '.[0].results[0]'; }
+          echo "::notice::Conta antes da correção: $(diag)"
+          sed -e "s|SEU_EMAIL|$EMAIL|g" -e "s|IGREJA_ALVO|$IGREJA_ALVO|g" d1/hml/promover-admin.sql > /tmp/promover.sql
           $WRANGLER d1 execute DB --remote -c "$CONFIG" --file /tmp/promover.sql >/dev/null
-          n=$($WRANGLER d1 execute DB --remote -c "$CONFIG" --json --command "SELECT count(*) AS n FROM pessoas WHERE perfil='ADMIN' AND igreja_id='00000000-0000-4000-8000-00000000a001'" | jq -r '.[0].results[0].n')
-          echo "::notice::Administradores na Igreja Homologação: $n"
+          after=$(diag); echo "::notice::Conta depois da correção: $after"
+          if [ "$(echo "$after" | jq -r .usuarios)" = 0 ]; then echo "::warning::A conta ainda não entrou com Google nesta homologação: entre uma vez e rode o deploy de novo."; fi
 
       - name: Verificação pós-deploy (banco, esquema de login e avaliações)
         run: |

@@ -7,7 +7,9 @@ export const EDITABLE_STATUSES = ["RASCUNHO", "AGENDADA"];
 export const STUDENT_VISIBLE_STATUSES = ["LIBERADA", "ENCERRADA"];
 const RESULT_MODES = ["IMEDIATA", "APOS_ENCERRAMENTO", "MANUAL"];
 const RELEASE_MODES = ["MANUAL", "AGENDADA"];
-const ID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32})$/i;
+// Aceita UUIDs e os identificadores textuais usados pelo seed ADVE-HML
+// (ex.: "classe-hml-jovens"). Espaços, aspas e pontuação continuam rejeitados.
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 export const isId = value => typeof value === "string" && ID.test(value);
 
