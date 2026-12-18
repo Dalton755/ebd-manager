@@ -84,6 +84,21 @@ try {
  check("versão desatualizada é recusada", (await call("admin", "PATCH", "/api/avaliacoes/" + id, {versao: 1, titulo: "x y z"})).status === 409);
  const ev = await call("admin", "GET", "/api/avaliacoes/" + id + "/eventos");
  check("auditoria registra criação e alteração", ev.status === 200 && ev.body.items?.length === 2);
+ // Missão 02: questões, banco e pré-visualização (antes do arquivamento, enquanto é rascunho)
+ const Q = "/api/avaliacoes/" + id + "/questoes";
+ const mc = {tipo: "MULTIPLA_UMA", enunciado: "Quem construiu a arca? (teste automático)", alternativas: [{texto: "Noé", correta: true}, {texto: "Moisés"}]};
+ const q1 = await call("prof", "POST", Q, mc);
+ const q2 = await call("prof", "POST", Q, {tipo: "LACUNAS", enunciado: "Jesus nasceu em ___.", lacunas: {respostas: [["Belém", "Belem"]]}});
+ check("professor cria questões e a distribuição automática fecha a pontuação", q1.status === 201 && q2.status === 201 && q2.body.resumo?.pontuacao_restante === 0 && q2.body.resumo?.completa === true, "HTTP " + q1.status + "/" + q2.status);
+ const prev = await call("prof", "GET", "/api/avaliacoes/" + id + "/previa");
+ check("pré-visualização sem gabarito não expõe respostas", prev.status === 200 && !JSON.stringify(prev.body.questoes).includes("correta") && !JSON.stringify(prev.body.questoes).includes("Belém"));
+ check("aluno não acessa editor, pré-visualização nem banco", (await call("aluno", "GET", Q)).status === 403 && (await call("aluno", "GET", "/api/avaliacoes/" + id + "/previa?gabarito=1")).status === 403 && (await call("aluno", "GET", "/api/avaliacoes/banco")).status === 403);
+ check("admin de outra igreja não acessa as questões", (await call("adminB", "GET", Q)).status === 404);
+ const bank = await call("prof", "POST", "/api/avaliacoes/banco", {...mc, enunciado: "Questão de banco (teste automático)"});
+ const imp = await call("prof", "POST", Q + "/importar", {ids: [bank.body.id]});
+ check("importação do banco cria cópia independente", bank.status === 201 && imp.status === 201 && imp.body.questoes?.length === 3 && imp.body.questoes[2].id !== bank.body.id);
+ check("banco de outra igreja não é visível", !((await call("adminB", "GET", "/api/avaliacoes/banco")).body.items ?? []).some(i => i.id === bank.body.id));
+ await call("prof", "POST", "/api/avaliacoes/banco/" + bank.body.id + "/arquivar", {versao: 1, arquivar: true});
  const arch = await call("admin", "POST", "/api/avaliacoes/" + id + "/arquivar", {versao: 2});
  check("administrador arquiva sem apagar", arch.status === 200 && arch.body.status === "ARQUIVADA");
  check("sem sessão a API responde 401", (await fetch(target + "/api/avaliacoes")).status === 401);

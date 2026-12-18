@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import {
   Archive, ArrowLeft, BookOpen, CalendarClock, Clock, Edit3, History, ListChecks, Loader2, PlayCircle, RefreshCcw, ShieldCheck, Shuffle, Target, Trophy, User,
 } from "lucide-react";
@@ -9,8 +9,14 @@ import { AssessmentService } from "../services/AssessmentService";
 import type { Assessment, AssessmentEvent, StudentAssessment } from "../types";
 import { ErrorBlock, LoadingBlock, StatusBadge } from "../components/shared";
 import { formatDateTime, formatDuration, formatScore } from "../format";
+import { QuestionsSection } from "../components/QuestionsSection";
 
-const EVENT_LABEL: Record<string, string> = { CRIADA: "Avaliação criada", ATUALIZADA: "Configurações alteradas", ARQUIVADA: "Avaliação arquivada" };
+const EVENT_LABEL: Record<string, string> = {
+  CRIADA: "Avaliação criada", ATUALIZADA: "Configurações alteradas", ARQUIVADA: "Avaliação arquivada",
+  QUESTAO_CRIADA: "Questão adicionada", QUESTAO_ATUALIZADA: "Questão editada", QUESTAO_DUPLICADA: "Questão duplicada",
+  QUESTAO_EXCLUIDA: "Questão excluída", QUESTOES_REORDENADAS: "Questões reordenadas", QUESTOES_IMPORTADAS: "Questões importadas do banco",
+  QUESTAO_ENVIADA_BANCO: "Questão enviada ao banco", PONTUACAO_DISTRIBUICAO: "Distribuição de pontos alterada",
+};
 const RESULT_LABEL = { IMEDIATA: "Imediatamente após o envio", APOS_ENCERRAMENTO: "Após o encerramento", MANUAL: "Quando o responsável publicar" };
 
 export function AssessmentDetailPage() {
@@ -53,9 +59,13 @@ function ManagerView({ data, reload }: { data: Assessment; reload: () => void })
   const [events, setEvents] = useState<AssessmentEvent[] | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [eventsRevision, setEventsRevision] = useState(0);
+  const { hash } = useLocation();
+  const questionsChanged = useCallback(() => { reload(); setEventsRevision(r => r + 1); }, [reload]);
   const editable = data.pode_editar && (data.status === "RASCUNHO" || data.status === "AGENDADA");
 
-  useEffect(() => { AssessmentService.events(data.id).then(setEvents).catch(() => setEvents([])); }, [data.id, data.versao]);
+  useEffect(() => { AssessmentService.events(data.id).then(setEvents).catch(() => setEvents([])); }, [data.id, data.versao, eventsRevision]);
+  useEffect(() => { if (hash === "#questoes") document.getElementById("questoes")?.scrollIntoView(); }, [hash]);
 
   async function archive() {
     setBusy(true);
@@ -116,10 +126,7 @@ function ManagerView({ data, reload }: { data: Assessment; reload: () => void })
         </dl>
       </section>
 
-      <section className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/60 p-4 text-sm text-slate-600 sm:p-6">
-        <p className="font-semibold text-slate-800">Próximas etapas</p>
-        <p className="mt-1">O editor de questões, a importação de documentos e a liberação para os alunos estarão disponíveis nas próximas atualizações do módulo.</p>
-      </section>
+      <QuestionsSection assessmentId={data.id} onChanged={questionsChanged} />
 
       <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-6">
         <h2 className="mb-3 flex items-center gap-2 text-base font-bold text-slate-900"><History size={18} className="text-blue-600" aria-hidden /> Histórico de alterações</h2>

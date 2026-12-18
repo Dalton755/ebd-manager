@@ -61,6 +61,9 @@ import { AssessmentsHomePage } from "@/modules/assessments/pages/AssessmentsHome
 import { AssessmentListPage } from "@/modules/assessments/pages/AssessmentListPage";
 import { AssessmentFormPage } from "@/modules/assessments/pages/AssessmentFormPage";
 import { AssessmentDetailPage } from "@/modules/assessments/pages/AssessmentDetailPage";
+import { QuestionBankPage } from "@/modules/assessments/pages/QuestionBankPage";
+import { QuestionEditorPage } from "@/modules/assessments/pages/QuestionEditorPage";
+import { AssessmentPreviewPage } from "@/modules/assessments/pages/AssessmentPreviewPage";
 
 
 function RotaInicial() {
@@ -654,6 +657,30 @@ export const router = createBrowserRouter([
             {
                 path: "avaliacoes/:id",
                 element: <PermissionRoute permission="VER_AVALIACOES"><AssessmentDetailPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/banco",
+                element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><QuestionBankPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/banco/nova",
+                element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><QuestionEditorPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/banco/:qid",
+                element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><QuestionEditorPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/:id/questoes/nova",
+                element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><QuestionEditorPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/:id/questoes/:qid",
+                element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><QuestionEditorPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/:id/previa",
+                element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><AssessmentPreviewPage /></PermissionRoute>,
             },
             {
                 path: "administracao/notificacoes",

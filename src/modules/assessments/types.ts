@@ -62,6 +62,7 @@ export type Assessment = AssessmentSettings & {
   classes: Option[];
   total_questoes: number;
   pode_editar: boolean;
+  distribuicao_pontos: DistributionMode;
   criado_por: string;
   criador_nome: string | null;
   created_at: string;
@@ -93,3 +94,85 @@ export type AssessmentEvent = {
   created_at: string;
   pessoa_nome: string | null;
 };
+
+// ---------- Missão 02: questões e banco de questões ----------
+
+export type QuestionType = "MULTIPLA_UMA" | "MULTIPLA_VARIAS" | "VERDADEIRO_FALSO" | "DISCURSIVA" | "LACUNAS";
+export type Difficulty = "FACIL" | "MEDIO" | "DIFICIL";
+export type GradingMode = "INTEGRAL" | "PROPORCIONAL";
+export type DistributionMode = "AUTOMATICA" | "MANUAL";
+
+export type Alternative = { id?: string; texto: string; correta: boolean };
+export type BlankConfig = { respostas: string[][]; diferenciar_maiusculas: boolean; diferenciar_acentos: boolean };
+
+export type QuestionInput = {
+  tipo: QuestionType;
+  enunciado: string;
+  pontuacao: number;
+  referencia_biblica: string | null;
+  explicacao: string | null;
+  categoria: string | null;
+  dificuldade: Difficulty | null;
+  obrigatoria: boolean;
+  correcao_modo: GradingMode;
+  resposta_esperada: string | null;
+  criterios_correcao: string | null;
+  lacunas: BlankConfig | null;
+  alternativas: Alternative[];
+  trimestre_id?: string | null;
+};
+
+export type Question = QuestionInput & {
+  id: string;
+  avaliacao_id: string | null;
+  origem_questao_id: string | null;
+  ordem: number;
+  versao: number;
+  trimestre_id: string | null;
+  arquivada: boolean;
+  criado_por: string;
+  criador_nome: string | null;
+  created_at: string;
+  updated_at: string;
+  alternativas: Array<Alternative & { id: string; ordem: number }>;
+  pendencias: string[];
+  pode_editar?: boolean;
+};
+
+export type QuestionSummary = {
+  total_questoes: number;
+  pontuacao_maxima: number;
+  pontuacao_distribuida: number;
+  pontuacao_restante: number;
+  completa: boolean;
+  pendencias: string[];
+};
+
+export type QuestionList = {
+  avaliacao: { id: string; titulo: string; status: AssessmentStatus; pontuacao_maxima: number; distribuicao_pontos: DistributionMode; trimestre_id: string | null };
+  pode_editar: boolean;
+  resumo: QuestionSummary;
+  questoes: Question[];
+  questao_id?: string;
+  importadas?: number;
+};
+
+export type StudentQuestion = {
+  id: string;
+  tipo: QuestionType;
+  enunciado: string;
+  pontuacao: number;
+  obrigatoria: boolean;
+  referencia_biblica: string | null;
+  lacunas?: number;
+  alternativas: Array<{ id: string; texto: string }>;
+};
+
+export type AssessmentPreview = {
+  avaliacao: StudentAssessment;
+  gabarito: boolean;
+  resumo: QuestionSummary;
+  questoes: Array<Question | StudentQuestion>;
+};
+
+export type BankFilters = { q?: string; tipo?: string; dificuldade?: string; categoria?: string; referencia?: string; trimestre_id?: string; situacao?: "ativas" | "arquivadas" };
