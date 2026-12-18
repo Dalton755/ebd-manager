@@ -53,7 +53,7 @@ Correção na mensagem da Missão 01: ela dizia que o build da homologação tin
 ## 3. Migrations executadas (somente no novo D1 de homologação)
 - `d1/hml/0000_auth_bootstrap.sql` (idempotente);
 - `wrangler d1 migrations apply`: `0001` a `0012` e `0015_avaliacoes.sql`;
-- dados fictícios e promoção da conta do Product Owner (**1 administrador** na Igreja Homologação).
+- dados fictícios e vínculo da conta do Product Owner como ADMIN da **Igreja ADVE — homologação (ADVE-HML)** (ver seção 'Correção do vínculo da conta').
 - Contagem após o deploy: 4 igrejas, 6 classes, 12 pessoas, 8 usuários. Duas igrejas e três classes de outro conjunto fictício já estavam no banco e foram preservadas.
 
 ## 4. Evidências do deploy final (commit `d274c1b`, job `deploy` = **success**)
@@ -109,7 +109,7 @@ Endereço: **https://ebd-manager-avaliacoes-hml.nethanel-tec.workers.dev**
 
 | # | Funcionalidade | Caminho | Como testar | Resultado esperado |
 |---|---|---|---|---|
-| 1 | Login com Google | Tela inicial → **Entrar com Google** | Escolha a conta cadastrada em `EBD_HML_ADMIN_EMAIL` | Volta ao app já logado, como administrador da **Igreja Homologação** |
+| 1 | Login com Google | Tela inicial → **Entrar com Google** | Escolha a conta cadastrada em `EBD_HML_ADMIN_EMAIL` | Volta ao app já logado, como administrador da **Igreja ADVE — homologação (ADVE-HML)**, direto no Dashboard |
 | 2 | Sessão persistente | Feche o app ou a aba e abra o endereço de novo | — | Continua logado (a sessão dura 7 dias) |
 | 3 | Redirecionamento | Após o login | — | Cai no Dashboard, sem tela de erro e sem JSON |
 | 4 | Menu de Avaliações | Menu lateral (no celular: **Menu**) → **Avaliações** | Toque no item | Central com indicadores e 9 cartões; 6 marcados "Em breve" |
@@ -126,3 +126,29 @@ Endereço: **https://ebd-manager-avaliacoes-hml.nethanel-tec.workers.dev**
 | 15 | Celular | Formulário de nova avaliação no celular | — | Botão Salvar visível acima da barra inferior; campos com bom tamanho para toque |
 | 16 | Regressão | Início, Aulas, Classes, Pessoas, Presenças, Notificações | Navegue normalmente | Funciona como antes |
 | 17 | Saúde do ambiente | Abra `/api/health` | — | `d1_connected: true` e `auth.schema_ready: true` |
+
+
+## Correção do vínculo da conta (18/12/2026)
+
+**Sintoma.** Após o login com Google, a conta do Product Owner caía em "Selecione sua igreja" e não chegava ao Dashboard.
+
+**Causa.** A conta existia em `usuarios`, mas não tinha nenhum registro em `pessoas`. O frontend envia todo usuário sem pessoa para `/entrar-classe`. O relatório anterior dizia "1 administrador": essa contagem era do administrador fictício criado pelo smoke de permissões, não da sua conta. A afirmação estava errada.
+
+**Verificações (deploy `e28ec47`, sem expor o e-mail):**
+
+| Item | Antes | Depois |
+|---|---|---|
+| Usuário autenticado com o e-mail de `EBD_HML_ADMIN_EMAIL` | 1 | 1 |
+| Pessoa vinculada ao usuário | 0 | 1 |
+| Igreja, perfil, status | nenhum | `igreja-hml-adve`, ADMIN, ATIVO |
+| Pessoas com o mesmo e-mail sem vínculo (duplicadas) | 0 | 0 |
+| Pedidos de acesso pendentes | 0 | 0 |
+| Igreja ADVE-HML existe e está ativa | sim | sim |
+
+**Correção.** `d1/hml/promover-admin.sql` atualiza a pessoa da conta (ou cria uma, se não houver) na igreja ADVE-HML como ADMIN ATIVO e aprova pedidos pendentes dessa conta. Nenhum registro foi apagado e os demais usuários ficaram como estavam.
+
+**`/api/auth/profile` e sessão.** O perfil é lido do D1 a cada requisição, então não é preciso renovar a sessão. Basta recarregar o app: a resposta passa a trazer a pessoa ADMIN e a rota inicial leva ao Dashboard.
+
+**Ids da ADVE-HML.** As classes e a igreja do seed ADVE-HML usam ids textuais (ex.: `classe-hml-jovens`), não UUIDs. O módulo Avaliações passou a aceitar ids `[A-Za-z0-9_-]{1,64}`; espaços, aspas e pontuação continuam rejeitados (testes atualizados, 47/47). Alguns módulos anteriores (Classes, Aulas, Pessoas, Presenças) validam ids no formato UUID e podem recusar esses registros nessa igreja. Isso é anterior à Missão 01 e não foi alterado.
+
+**Pós-deploy.** Health OK (D1 conectado, 12 tabelas de avaliações, secrets presentes), permissões 20/20, OAuth validado (Google aceitou cliente e redirecionamento; state forjado recusado com 400). Produção (`main`) e `feature/integracao-adve` não foram alteradas. As verificações automáticas "Workers Builds: ebd-manager" e "Cloudflare Pages" aparecem como falha nesta branch, igual ao commit anterior: são builds de branch da integração Git e não publicam em produção.
