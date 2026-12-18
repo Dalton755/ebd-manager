@@ -41,3 +41,6 @@ dist
 .wrangler/
 .dev.vars
 .dev.vars.*
+
+# Ícones PWA gerados por scripts/build-pwa-icons.mjs no prebuild
+public/icons/ebd-original-*.png
