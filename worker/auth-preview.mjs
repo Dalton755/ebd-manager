@@ -15,18 +15,55 @@ export async function getSession(req,env) {
   if(!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   return env.DB.prepare("SELECT u.id,u.email,u.nome,u.foto_url,u.created_at FROM sessoes s JOIN usuarios u ON u.id=s.usuario_id WHERE s.token_hash=? AND s.expira_em>? AND u.ativo=1").bind(await digest(token),new Date().toISOString()).first();
 }
+const AUTH_COLUMNS={usuarios:["id","google_id","email","nome","foto_url","ativo","ultimo_acesso"],sessoes:["id","usuario_id","token_hash","expira_em"],pessoas:["id","user_id","igreja_id","classe_id","nome","email","telefone","perfil","status","ativo","senha_temporaria","criado_em"]};
+// Diagnóstico do esquema e da configuração de login, sem valores de secrets nem dados pessoais.
+export async function authDiagnostics(req,env){
+  const out={oauth_origin:ORIGIN,request_origin_matches:new URL(req.url).origin===ORIGIN,google_client_id_configured:!!env.GOOGLE_CLIENT_ID,google_client_secret_configured:!!env.GOOGLE_CLIENT_SECRET,tables:{},missing_columns:{},google_id_unique:false,schema_ready:false};
+  for(const [table,cols] of Object.entries(AUTH_COLUMNS)){
+    const info=(await env.DB.prepare("PRAGMA table_info("+table+")").all()).results;
+    out.tables[table]=info.length>0;
+    const names=new Set(info.map(c=>c.name));
+    const missing=cols.filter(c=>!names.has(c));
+    if(info.length&&missing.length)out.missing_columns[table]=missing;
+    const required=info.filter(c=>c.notnull&&c.dflt_value===null&&!c.pk&&!cols.includes(c.name)).map(c=>c.name);
+    if(required.length)out.missing_columns[table+"_required_extra"]=required;
+  }
+  if(out.tables.usuarios){
+    const idx=(await env.DB.prepare("PRAGMA index_list(usuarios)").all()).results.filter(i=>i.unique);
+    for(const i of idx){const c=(await env.DB.prepare("PRAGMA index_info("+JSON.stringify(i.name)+")").all()).results;if(c.length===1&&c[0].name==="google_id")out.google_id_unique=true;}
+  }
+  out.schema_ready=Object.values(out.tables).every(Boolean)&&!Object.keys(out.missing_columns).length&&out.google_id_unique;
+  return out;
+}
+// Classifica a falha para diagnóstico sem expor dados: apenas nomes de tabela/coluna do esquema, nunca valores.
+export function authFailureReason(e){
+  const m=String(e?.message??"");
+  const table=m.match(/no such table:\s*([A-Za-z0-9_]+)/i);if(table)return "missing_table:"+table[1];
+  const column=m.match(/no such column:\s*([A-Za-z0-9_.]+)/i);if(column)return "missing_column:"+column[1];
+  if(/ON CONFLICT clause does not match/i.test(m))return "missing_unique_index";
+  if(/NOT NULL constraint failed:\s*([A-Za-z0-9_.]+)/i.test(m))return "not_null:"+m.match(/NOT NULL constraint failed:\s*([A-Za-z0-9_.]+)/i)[1];
+  if(/UNIQUE constraint failed/i.test(m))return "unique_constraint";
+  if(/FOREIGN KEY|foreign key mismatch/i.test(m))return "foreign_key";
+  if(/D1_|SQLITE|database/i.test(m))return "d1_error";
+  if(e?.name==="TypeError"&&/fetch|network|connect/i.test(m))return "network";
+  return "unexpected";
+}
 export async function auth(req,env) {
   const url=new URL(req.url);
   if(url.origin!==ORIGIN) return json({error:"invalid_origin"},403);
   if(!env.DB) return json({error:"database_unavailable"},503);
+  let stage="route";
   try {
     if(url.pathname==="/api/auth/session" && req.method==="GET") {
+      stage="session_lookup";
       const user=await getSession(req,env);
       return json({authenticated:!!user,user:user||null});
     }
     if(url.pathname==="/api/auth/profile" && req.method==="GET") {
+      stage="session_lookup";
       const user=await getSession(req,env);
       if(!user) return json({error:"not_authenticated"},401);
+      stage="profile_lookup";
       const pessoa=await env.DB.prepare("SELECT id,igreja_id,classe_id,nome,email,telefone,perfil,status,ativo,senha_temporaria,criado_em FROM pessoas WHERE user_id=?").bind(user.id).first();
       const igreja=pessoa?.igreja_id ? await env.DB.prepare("SELECT id,nome,logo_url,modo_demo,demo_expira_em,ativa FROM igrejas WHERE id=?").bind(pessoa.igreja_id).first() : null;
       if(pessoa && (pessoa.ativo!==1 || (pessoa.igreja_id && igreja?.ativa!==1))) pessoa.status="BLOQUEADO";
@@ -51,6 +88,7 @@ export async function auth(req,env) {
     if(!state || !verifier || url.searchParams.get("state")!==state) return fail("invalid_oauth_state");
     const code=url.searchParams.get("code");
     if(!code || url.searchParams.has("error")) return fail("google_login_cancelled");
+    stage="google_token_exchange";
     const exchange=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({code,client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,redirect_uri:CALLBACK,grant_type:"authorization_code",code_verifier:verifier})});
     if(!exchange.ok) {
       const detail=await exchange.json().catch(()=>({}));
@@ -61,20 +99,24 @@ export async function auth(req,env) {
     }
     const tokens=await exchange.json();
     if(typeof tokens.access_token!=="string") return fail("google_token_missing",502);
+    stage="google_userinfo";
     const info=await fetch("https://openidconnect.googleapis.com/v1/userinfo",{headers:{Authorization:"Bearer "+tokens.access_token}});
     if(!info.ok) return fail("google_userinfo_failed",502);
     const profile=await info.json();
     if(typeof profile.sub!=="string" || typeof profile.email!=="string" || profile.email_verified!==true) return fail("google_email_not_verified",403);
     const email=profile.email.trim().toLowerCase();
+    stage="user_lookup";
     let user=await env.DB.prepare("SELECT id,ativo FROM usuarios WHERE google_id=?").bind(profile.sub).first();
     if(!user) {
       const existing=await env.DB.prepare("SELECT id FROM usuarios WHERE email=?").bind(email).first();
       if(existing) return fail("account_requires_manual_link",409);
+      stage="user_create";
       const id=crypto.randomUUID();
       await env.DB.prepare("INSERT INTO usuarios (id,google_id,email,nome,foto_url,ativo,ultimo_acesso) VALUES (?,?,?,?,?,1,?) ON CONFLICT(google_id) DO NOTHING").bind(id,profile.sub,email,String(profile.name||email).slice(0,200),typeof profile.picture==="string"?profile.picture:null,new Date().toISOString()).run();
       user=await env.DB.prepare("SELECT id,ativo FROM usuarios WHERE google_id=?").bind(profile.sub).first();
     }
     if(!user || user.ativo!==1) return fail("account_disabled",403);
+    stage="session_create";
     const now=new Date().toISOString(), expires=new Date(Date.now()+DAY*1000*7).toISOString();
     const token=random();
     const ops=[env.DB.prepare("UPDATE usuarios SET ultimo_acesso=? WHERE id=?").bind(now,user.id),env.DB.prepare("INSERT INTO sessoes (id,usuario_id,token_hash,expira_em) VALUES (?,?,?,?)").bind(crypto.randomUUID(),user.id,await digest(token),expires)];
@@ -82,5 +124,10 @@ export async function auth(req,env) {
     if(/^[A-Za-z0-9_-]{43}$/.test(previous)) ops.push(env.DB.prepare("DELETE FROM sessoes WHERE token_hash=?").bind(await digest(previous)));
     await env.DB.batch(ops);
     return redirect(ORIGIN+"/login",[cookie(OAUTH,"",0),cookie(SESSION,token,DAY*7)]);
-  } catch {return json({error:"auth_unavailable"},503);}
+  } catch(e) {
+    // Diagnóstico seguro: etapa e categoria do erro, sem tokens, e-mails ou valores de secrets.
+    const reason=authFailureReason(e);
+    console.error("auth_unavailable",JSON.stringify({stage,reason,name:e?.name??"Error"}));
+    return json({error:"auth_unavailable",stage,reason},503);
+  }
 }
