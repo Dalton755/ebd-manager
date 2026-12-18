@@ -46,7 +46,8 @@ writeFileSync("/tmp/smoke-setup.sql", sql);
 writeFileSync("/tmp/smoke-cleanup.sql", "DELETE FROM sessoes WHERE id LIKE 'smoke-s-%';\n");
 
 const results = [];
-const check = (label, ok, extra = "") => { results.push(ok); console.log((ok ? "::notice::OK " : "::error::FALHOU ") + label + (extra ? " — " + extra : "")); };
+// O GitHub mostra no máximo 10 anotações de aviso por etapa: os acertos vão para o log, as falhas viram ::error::.
+const check = (label, ok, extra = "") => { results.push(ok); console.log((ok ? "OK " : "::error::FALHOU ") + label + (extra ? " — " + extra : "")); };
 async function call(who, method, path, body, headers = {}) {
  const h = {Cookie: "__Host-ebd_session=" + tokens[who], ...(method !== "GET" ? {Origin: origin} : {}), ...headers};
  if (body !== undefined) h["Content-Type"] = "application/json";
@@ -90,7 +91,7 @@ try {
 } catch (e) {
  check("execução do teste", false, e?.message ?? String(e));
 } finally {
- try { d1Safe("/tmp/smoke-cleanup.sql"); console.log("::notice::Sessões temporárias removidas."); } catch { console.log("::warning::Não foi possível remover as sessões temporárias (expiram em 15 minutos)."); }
+ try { d1Safe("/tmp/smoke-cleanup.sql"); console.log("Sessões temporárias removidas."); } catch { console.log("::warning::Não foi possível remover as sessões temporárias (expiram em 15 minutos)."); }
 }
 const ok = results.filter(Boolean).length;
 console.log(`::notice::Permissões em homologação: ${ok}/${results.length} verificações aprovadas.`);
