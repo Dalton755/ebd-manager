@@ -18,7 +18,16 @@ const q = v => v === null ? "NULL" : "'" + String(v).replace(/'/g, "''") + "'";
 // SMOKE_LOCAL_PERSIST e SMOKE_TARGET existem só para ensaiar o script localmente (wrangler dev).
 const target = process.env.SMOKE_TARGET || origin;
 const where = process.env.SMOKE_LOCAL_PERSIST ? ["--local", "--persist-to", process.env.SMOKE_LOCAL_PERSIST] : ["--remote"];
-const d1 = sqlFile => execFileSync(process.env.SMOKE_WRANGLER || "npx", [...(process.env.SMOKE_WRANGLER ? [] : ["--yes", "wrangler@4"]), "d1", "execute", "DB", ...where, "-c", config, "--file", sqlFile], {stdio: ["ignore", "ignore", "inherit"]});
+const d1 = sqlFile => execFileSync(process.env.SMOKE_WRANGLER || "npx", [...(process.env.SMOKE_WRANGLER ? [] : ["--yes", "wrangler@4"]), "d1", "execute", "DB", ...where, "-c", config, "--file", sqlFile], {stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", env: {...process.env, CI: "true"}});
+const d1Safe = sqlFile => {
+ try { d1(sqlFile); }
+ catch (e) {
+  // A saída do wrangler não contém tokens (só os hashes estão no SQL); mostramos apenas as linhas de erro.
+  const lines = String((e.stderr || "") + "\n" + (e.stdout || "")).split("\n").filter(l => /error|failed|constraint|not found|unauthor/i.test(l)).slice(0, 6);
+  for (const l of lines) console.log("::warning::wrangler: " + l.replace(/\u001b\[[0-9;]*m/g, "").slice(0, 300));
+  throw new Error("wrangler d1 execute falhou");
+ }
+};
 const tokens = {};
 const expires = new Date(Date.now() + 15 * 60000).toISOString();
 let sql = "";
@@ -46,7 +55,7 @@ async function call(who, method, path, body, headers = {}) {
 }
 
 try {
- d1("/tmp/smoke-setup.sql");
+ d1Safe("/tmp/smoke-setup.sql");
  const profile = await call("admin", "GET", "/api/auth/profile");
  check("sessão válida e perfil ADMIN em /api/auth/profile", profile.status === 200 && profile.body.pessoa?.perfil === "ADMIN", "HTTP " + profile.status);
  const scope = {};
@@ -81,7 +90,7 @@ try {
 } catch (e) {
  check("execução do teste", false, e?.message ?? String(e));
 } finally {
- try { d1("/tmp/smoke-cleanup.sql"); console.log("::notice::Sessões temporárias removidas."); } catch { console.log("::warning::Não foi possível remover as sessões temporárias (expiram em 15 minutos)."); }
+ try { d1Safe("/tmp/smoke-cleanup.sql"); console.log("::notice::Sessões temporárias removidas."); } catch { console.log("::warning::Não foi possível remover as sessões temporárias (expiram em 15 minutos)."); }
 }
 const ok = results.filter(Boolean).length;
 console.log(`::notice::Permissões em homologação: ${ok}/${results.length} verificações aprovadas.`);
