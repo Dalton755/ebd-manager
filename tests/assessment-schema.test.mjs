@@ -58,3 +58,24 @@ test("restrições de integridade rejeitam dados inconsistentes", () => {
   assert.throws(() => insert({chave_idempotencia: "k1"}), /UNIQUE/);
  } finally { db.close(); }
 });
+
+test("migração 0016 só adiciona colunas e índices, e equivale à autoatualização do Worker", async () => {
+ const {ASSESSMENT_COLUMN_STATEMENTS, ASSESSMENT_INDEXES_M02} = await import("../worker/assessment-schema.mjs");
+ const file = readFileSync(new URL("../d1/migrations/0016_avaliacoes_questoes.sql", import.meta.url), "utf8");
+ for (const statement of [...ASSESSMENT_COLUMN_STATEMENTS, ...ASSESSMENT_INDEXES_M02]) assert.ok(file.includes(statement), "instrução ausente: " + statement.slice(0, 60));
+ assert.doesNotMatch(file, /^\s*(DROP|DELETE|UPDATE|INSERT|REPLACE)\b/im);
+ assert.doesNotMatch(file, /DROP COLUMN|RENAME/i);
+ const columns = db => ["avaliacoes", "avaliacao_questoes"].map(t => db.prepare("PRAGMA table_info(" + t + ")").all().map(c => [c.name, c.type, c.notnull, c.dflt_value]));
+ const a = createD1([...BASE, "0015_avaliacoes.sql", "0016_avaliacoes_questoes.sql"]);
+ const b = createD1([...BASE, "0015_avaliacoes.sql"]);
+ b.db.exec("INSERT INTO igrejas(id,nome) VALUES ('ig','Igreja')");
+ b.db.exec("INSERT INTO pessoas(id,igreja_id,nome,email,perfil,status) VALUES ('p1','ig','Prof','p1@x','PROFESSOR','ATIVO')");
+ b.db.exec("INSERT INTO avaliacoes(id,igreja_id,titulo,criado_por,atualizado_por,created_at,updated_at) VALUES ('a1','ig','Prova antiga','p1','p1','x','x')");
+ resetAssessmentSchemaCache();
+ await ensureAssessmentSchema({DB: b.DB});
+ assert.deepEqual(columns(a.db), columns(b.db));
+ assert.equal(b.db.prepare("SELECT distribuicao_pontos FROM avaliacoes WHERE id='a1'").get().distribuicao_pontos, "AUTOMATICA", "dados existentes preservados com valor padrão");
+ resetAssessmentSchemaCache();
+ await ensureAssessmentSchema({DB: b.DB}); // idempotente
+ a.db.close(); b.db.close(); resetAssessmentSchemaCache();
+});

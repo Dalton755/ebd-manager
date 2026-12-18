@@ -227,7 +227,43 @@ export const ASSESSMENT_SCHEMA = [
 )`
 ];
 
+// Missão 02: colunas novas em tabelas já aprovadas (somente ADD COLUMN, nada é removido).
+// Versionadas em d1/migrations/0016_avaliacoes_questoes.sql.
+export const ASSESSMENT_COLUMNS = [
+ ["avaliacoes", "distribuicao_pontos", "TEXT NOT NULL DEFAULT 'AUTOMATICA' CHECK(distribuicao_pontos IN ('AUTOMATICA','MANUAL'))"],
+ ["avaliacao_questoes", "categoria", "TEXT CHECK(categoria IS NULL OR length(categoria)<=80)"],
+ ["avaliacao_questoes", "dificuldade", "TEXT CHECK(dificuldade IS NULL OR dificuldade IN ('FACIL','MEDIO','DIFICIL'))"],
+ ["avaliacao_questoes", "correcao_modo", "TEXT NOT NULL DEFAULT 'INTEGRAL' CHECK(correcao_modo IN ('INTEGRAL','PROPORCIONAL'))"],
+ ["avaliacao_questoes", "criterios_correcao", "TEXT CHECK(criterios_correcao IS NULL OR length(criterios_correcao)<=5000)"],
+ ["avaliacao_questoes", "trimestre_id", "TEXT"],
+ ["avaliacao_questoes", "arquivada_em", "TEXT"],
+ ["avaliacao_questoes", "atualizado_por", "TEXT"],
+ ["avaliacao_questoes", "operacao_id", "TEXT"]
+];
+
+export const ASSESSMENT_COLUMN_STATEMENTS = ASSESSMENT_COLUMNS.map(([table, column, definition]) => "ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
+
+export const ASSESSMENT_INDEXES_M02 = [
+ "CREATE INDEX IF NOT EXISTS idx_avaliacao_questoes_banco_lista ON avaliacao_questoes(igreja_id,no_banco,arquivada_em,updated_at)",
+ "CREATE INDEX IF NOT EXISTS idx_avaliacao_questoes_origem ON avaliacao_questoes(igreja_id,origem_questao_id)"
+];
+
 let ready = false;
+
+async function ensureColumns(env) {
+ const tables = [...new Set(ASSESSMENT_COLUMNS.map(([table]) => table))];
+ const existing = new Map();
+ for (const table of tables) {
+  const info = await env.DB.prepare("PRAGMA table_info(" + table + ")").all();
+  existing.set(table, new Set((info.results || []).map(c => c.name)));
+ }
+ for (const [table, column, definition] of ASSESSMENT_COLUMNS) {
+  if (existing.get(table).has(column)) continue;
+  try { await env.DB.prepare("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition).run(); }
+  catch (e) { if (!/duplicate column/i.test(String(e?.message))) throw e; } // outra instância já adicionou
+ }
+ await env.DB.batch(ASSESSMENT_INDEXES_M02.map(sql => env.DB.prepare(sql)));
+}
 
 export async function ensureAssessmentSchema(env) {
  if (ready) return;
@@ -236,6 +272,7 @@ export async function ensureAssessmentSchema(env) {
  if ((found.results || []).length !== ASSESSMENT_TABLES.length) {
   await env.DB.batch(ASSESSMENT_SCHEMA.map(sql => env.DB.prepare(sql)));
  }
+ await ensureColumns(env);
  ready = true;
 }
 

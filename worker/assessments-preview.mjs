@@ -7,9 +7,10 @@ import {
  capabilities, menuFor, canEdit, validateSettings, validateClassIds, changedFields,
  managerView, studentView, isId, SETTINGS_FIELDS
 } from "./assessment-core.mjs";
+import {assessmentQuestionRoutes, bankRoutes, redistribute} from "./assessment-questions.mjs";
 
-const reply = (data, status = 200) => Response.json(data, {status, headers: {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}});
-const fail = (error, status, extra = {}) => reply({error, ...extra}, status);
+export const reply = (data, status = 200) => Response.json(data, {status, headers: {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}});
+export const fail = (error, status, extra = {}) => reply({error, ...extra}, status);
 
 async function loadActor(env, userId) {
  return env.DB.prepare("SELECT p.id,p.igreja_id,p.classe_id,p.perfil,p.nome FROM pessoas p JOIN igrejas i ON i.id=p.igreja_id WHERE p.user_id=? AND p.ativo=1 AND p.status='ATIVO' AND i.ativa=1").bind(userId).first();
@@ -44,7 +45,7 @@ async function questionCounts(env, church, ids) {
 
 const SELECT = "SELECT a.*,p.nome AS criador_nome FROM avaliacoes a LEFT JOIN pessoas p ON p.id=a.criado_por AND p.igreja_id=a.igreja_id ";
 
-async function findForActor(env, actor, scope, id) {
+export async function findForActor(env, actor, scope, id) {
  const row = await env.DB.prepare(SELECT + "WHERE a.igreja_id=? AND a.id=?").bind(actor.igreja_id, id).first();
  if (!row) return null;
  const classes = (await classesOf(env, actor.igreja_id, [id])).get(id) ?? [];
@@ -71,10 +72,10 @@ async function validateReferences(env, actor, scope, data, classIds) {
  return null;
 }
 
-const event = (env, church, assessmentId, actorId, tipo, detalhes, now, guardSql = "", guardArgs = []) =>
+export const event = (env, church, assessmentId, actorId, tipo, detalhes, now, guardSql = "", guardArgs = []) =>
  env.DB.prepare("INSERT INTO avaliacao_eventos(id,igreja_id,avaliacao_id,pessoa_id,tipo,detalhes_json,created_at) SELECT ?,?,?,?,?,?,?" + (guardSql ? " WHERE " + guardSql : "")).bind(crypto.randomUUID(), church, assessmentId, actorId, tipo, JSON.stringify(detalhes), now, ...guardArgs);
 
-async function readBody(req) {
+export async function readBody(req) {
  const body = await req.json().catch(() => null);
  return body && typeof body === "object" && !Array.isArray(body) ? body : null;
 }
@@ -223,6 +224,7 @@ async function update(env, actor, scope, id, req) {
  ops.push(event(env, church, id, actor.id, "ATUALIZADA", {campos, classes: classesChanged ? classIds : undefined}, now, guard, [id, op]));
  const results = await env.DB.batch(ops);
  if (!results[0]?.meta?.changes) return fail("Esta avaliação foi alterada por outra pessoa. Recarregue antes de salvar.", 409);
+ if (campos.includes("pontuacao_maxima")) await redistribute(env, church, id); // distribuição automática acompanha o novo total
  return detail(env, actor, scope, id);
 }
 
@@ -269,12 +271,18 @@ export async function assessments(req, env) {
    if (!MANAGER_ROLES.includes(actor.perfil)) return fail("Você não possui permissão para criar avaliações.", 403);
    return create(env, actor, scope, req);
   }
+  if (id === "banco") {
+   if (!MANAGER_ROLES.includes(actor.perfil)) return fail("Você não possui permissão para acessar o banco de questões.", 403);
+   return bankRoutes(env, actor, parts, method, req, url);
+  }
   if (!isId(id)) return fail("Avaliação inválida.", 400);
   if (parts.length === 3 && method === "GET") return detail(env, actor, scope, id);
   if (!MANAGER_ROLES.includes(actor.perfil)) return fail("Você não possui permissão para esta operação.", 403);
   if (parts.length === 3 && method === "PATCH") return update(env, actor, scope, id, req);
   if (parts.length === 4 && parts[3] === "arquivar" && method === "POST") return archive(env, actor, scope, id, req);
   if (parts.length === 4 && parts[3] === "eventos" && method === "GET") return history(env, actor, scope, id);
+  const handled = await assessmentQuestionRoutes(env, actor, scope, id, parts, method, req, url);
+  if (handled) return handled;
   return fail("Operação indisponível.", 404);
  } catch (e) {
   console.error("assessments_preview", e?.message);
