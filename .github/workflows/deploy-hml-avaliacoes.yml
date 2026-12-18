@@ -106,10 +106,12 @@ jobs:
         run: |
           set -euo pipefail
           o="${{ steps.infra.outputs.origin }}"
-          for i in 1 2 3 4 5 6; do code=$(curl -s -o /tmp/h.json -w '%{http_code}' "$o/api/health" || true); [ "$code" = 200 ] && break; sleep 5; done
+          # Aguarda a versão com os secrets do Google (publicada pelo `secret bulk`) entrar no ar.
+          for i in $(seq 1 12); do code=$(curl -s -o /tmp/h.json -w '%{http_code}' "$o/api/health" || true); [ "$code" = 200 ] && [ "$(jq -r .auth.google_client_secret_configured /tmp/h.json)" = true ] && break; sleep 5; done
           echo "::notice::health: $(jq -c '{revision,d1_connected,assessment_tables,auth:{schema_ready:.auth.schema_ready,google_client_id_configured:.auth.google_client_id_configured,google_client_secret_configured:.auth.google_client_secret_configured,request_origin_matches:.auth.request_origin_matches}}' /tmp/h.json)"
           test "$(jq -r .d1_connected /tmp/h.json)" = true
           test "$(jq -r .auth.schema_ready /tmp/h.json)" = true
+          test "$(jq -r .auth.google_client_secret_configured /tmp/h.json)" = true
           code=$(curl -s -o /tmp/a.json -w '%{http_code}' "$o/api/avaliacoes"); echo "::notice::/api/avaliacoes sem sessão: HTTP $code"
           test "$code" = 401
 
