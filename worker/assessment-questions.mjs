@@ -13,8 +13,8 @@ import {reply, fail, readBody, event, findForActor} from "./assessments-preview.
 
 const Q_COLS = ["tipo", "enunciado", "pontuacao", "referencia_biblica", "explicacao", "categoria", "dificuldade", "obrigatoria", "correcao_modo", "resposta_esperada", "criterios_correcao", "lacunas_json"];
 const qValues = d => [d.tipo, d.enunciado, d.pontuacao, d.referencia_biblica, d.explicacao, d.categoria, d.dificuldade, d.obrigatoria, d.correcao_modo, d.resposta_esperada, d.criterios_correcao, d.lacunas ? JSON.stringify(d.lacunas) : null];
-// A avaliação só aceita alterações de questões enquanto estiver em rascunho ou agendada.
-const EDITABLE_GUARD = "EXISTS (SELECT 1 FROM avaliacoes WHERE id=? AND igreja_id=? AND status IN ('RASCUNHO','AGENDADA'))";
+// A avaliação só aceita alterações de questões enquanto estiver em rascunho (Missão 04: publicada = congelada).
+const EDITABLE_GUARD = "EXISTS (SELECT 1 FROM avaliacoes WHERE id=? AND igreja_id=? AND status='RASCUNHO')";
 const OP_GUARD = "EXISTS (SELECT 1 FROM avaliacao_questoes WHERE id=? AND operacao_id=?)";
 const STALE = "Esta questão foi alterada por outra pessoa. Recarregue antes de salvar.";
 
@@ -29,7 +29,7 @@ async function withAlternatives(env, church, rows) {
  return rows.map(r => questionManagerView(r, map.get(r.id)));
 }
 
-const assessmentQuestions = async (env, church, assessmentId) =>
+export const assessmentQuestions = async (env, church, assessmentId) =>
  withAlternatives(env, church, (await env.DB.prepare(Q_SELECT + "WHERE q.igreja_id=? AND q.avaliacao_id=? AND q.excluida_em IS NULL ORDER BY q.ordem,q.created_at,q.id").bind(church, assessmentId).all()).results);
 
 async function oneQuestion(env, church, where, args) {
@@ -64,13 +64,19 @@ const copyData = q => validateQuestion(asInput(q)).data;
 
 // Recalcula a pontuação das questões quando a distribuição é automática (ou quando `force`).
 export async function redistribute(env, church, assessmentId, force = false) {
- const a = await env.DB.prepare("SELECT pontuacao_maxima,distribuicao_pontos FROM avaliacoes WHERE id=? AND igreja_id=? AND status IN ('RASCUNHO','AGENDADA')").bind(assessmentId, church).first();
+ const a = await env.DB.prepare("SELECT pontuacao_maxima,distribuicao_pontos FROM avaliacoes WHERE id=? AND igreja_id=? AND status='RASCUNHO'").bind(assessmentId, church).first();
  if (!a || (!force && a.distribuicao_pontos !== "AUTOMATICA")) return;
  const rows = (await env.DB.prepare("SELECT id,pontuacao FROM avaliacao_questoes WHERE igreja_id=? AND avaliacao_id=? AND excluida_em IS NULL ORDER BY ordem,created_at,id").bind(church, assessmentId).all()).results;
  const points = distributePoints(Number(a.pontuacao_maxima), rows.length);
  const ops = rows.map((r, i) => Number(r.pontuacao) === points[i] ? null :
   env.DB.prepare("UPDATE avaliacao_questoes SET pontuacao=? WHERE id=? AND igreja_id=? AND excluida_em IS NULL AND " + EDITABLE_GUARD).bind(points[i], r.id, church, assessmentId, church)).filter(Boolean);
  if (ops.length) await env.DB.batch(ops);
+}
+
+// Missão 04: cópia das questões de uma avaliação para outra (Duplicar). Cópias independentes, com alternativas e gabarito.
+export async function copyQuestionsOps(env, {church, fromId, toId, trimestre, actorId, now}) {
+ const questions = await assessmentQuestions(env, church, fromId);
+ return questions.flatMap((q, i) => insertOps(env, {id: crypto.randomUUID(), church, avaliacaoId: toId, origem: q.id, noBanco: 0, trimestre, ordem: i, data: copyData(q), actorId, now, op: crypto.randomUUID()}));
 }
 
 // ---------- Questões de uma avaliação ----------
@@ -80,7 +86,7 @@ async function context(env, actor, scope, id, {edit}) {
  if (!found) return {error: fail("Avaliação não encontrada.", 404)};
  const editable = canEdit(actor, found.row, found.ids, scope ?? new Set()) && EDITABLE_STATUSES.includes(found.row.status);
  if (edit && !canEdit(actor, found.row, found.ids, scope ?? new Set())) return {error: fail("Você não possui permissão para alterar as questões desta avaliação.", 403)};
- if (edit && !EDITABLE_STATUSES.includes(found.row.status)) return {error: fail("As questões só podem ser alteradas enquanto a avaliação estiver em rascunho ou agendada.", 409)};
+ if (edit && !EDITABLE_STATUSES.includes(found.row.status)) return {error: fail("As questões só podem ser alteradas enquanto a avaliação estiver em rascunho. Depois de publicada, a avaliação fica congelada; para mudar uma agendada, cancele o agendamento.", 409)};
  return {found, editable};
 }
 
@@ -207,7 +213,7 @@ async function setDistribution(env, actor, scope, id, req) {
  if (!body || !DISTRIBUTION_MODES.includes(body.modo)) return fail("Forma de distribuição inválida.", 400);
  const church = actor.igreja_id, now = new Date().toISOString();
  const results = await env.DB.batch([
-  env.DB.prepare("UPDATE avaliacoes SET distribuicao_pontos=?,atualizado_por=?,updated_at=? WHERE id=? AND igreja_id=? AND status IN ('RASCUNHO','AGENDADA')").bind(body.modo, actor.id, now, id, church),
+  env.DB.prepare("UPDATE avaliacoes SET distribuicao_pontos=?,atualizado_por=?,updated_at=? WHERE id=? AND igreja_id=? AND status='RASCUNHO'").bind(body.modo, actor.id, now, id, church),
   event(env, church, id, actor.id, "PONTUACAO_DISTRIBUICAO", {modo: body.modo, igualar: body.igualar === true}, now, EDITABLE_GUARD, [id, church])
  ]);
  if (!results[0]?.meta?.changes) return fail("A avaliação deixou de aceitar alterações. Recarregue a página.", 409);

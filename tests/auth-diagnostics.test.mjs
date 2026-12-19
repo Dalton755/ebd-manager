@@ -46,7 +46,7 @@ test("bootstrap de homologação cria um banco novo completo e registra as migra
   assert.equal(d.schema_ready, true, JSON.stringify(d));
   const files = readdirSync(new URL("../d1/migrations/", import.meta.url)).filter(f => /^\d{4}_.*\.sql$/.test(f)).sort();
   assert.deepEqual(db.prepare("SELECT name FROM d1_migrations ORDER BY name").all().map(r => r.name), files, "regenere com node scripts/gerar-bootstrap-homologacao.mjs");
-  assert.equal(db.prepare("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name LIKE 'avaliac%'").get().n, 13, "12 tabelas da Missão 01 + avaliacao_importacoes (Missão 03)");
+  assert.equal(db.prepare("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name LIKE 'avaliac%'").get().n, 15, "12 tabelas da Missão 01 + avaliacao_importacoes (Missão 03) + avaliacao_versoes e avaliacao_participantes (Missão 04)");
  } finally { db.close(); }
 });
 

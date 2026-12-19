@@ -229,7 +229,7 @@ export const ASSESSMENT_SCHEMA = [
 
 // Missão 02: colunas novas em tabelas já aprovadas (somente ADD COLUMN, nada é removido).
 // Versionadas em d1/migrations/0016_avaliacoes_questoes.sql.
-export const ASSESSMENT_COLUMNS = [
+export const ASSESSMENT_COLUMNS_M02 = [
  ["avaliacoes", "distribuicao_pontos", "TEXT NOT NULL DEFAULT 'AUTOMATICA' CHECK(distribuicao_pontos IN ('AUTOMATICA','MANUAL'))"],
  ["avaliacao_questoes", "categoria", "TEXT CHECK(categoria IS NULL OR length(categoria)<=80)"],
  ["avaliacao_questoes", "dificuldade", "TEXT CHECK(dificuldade IS NULL OR dificuldade IN ('FACIL','MEDIO','DIFICIL'))"],
@@ -241,7 +241,31 @@ export const ASSESSMENT_COLUMNS = [
  ["avaliacao_questoes", "operacao_id", "TEXT"]
 ];
 
-export const ASSESSMENT_COLUMN_STATEMENTS = ASSESSMENT_COLUMNS.map(([table, column, definition]) => "ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
+// Missão 04: público, regras, divulgação e ciclo de vida (somente ADD COLUMN; versionadas em 0018_avaliacoes_ciclo.sql).
+export const ASSESSMENT_COLUMNS_M04 = [
+ ["avaliacoes", "publico_modo", "TEXT NOT NULL DEFAULT 'CLASSES' CHECK(publico_modo IN ('TODAS','CLASSES','ALUNOS'))"],
+ ["avaliacoes", "permite_voltar", "INTEGER NOT NULL DEFAULT 1 CHECK(permite_voltar IN (0,1))"],
+ ["avaliacoes", "permite_revisar", "INTEGER NOT NULL DEFAULT 1 CHECK(permite_revisar IN (0,1))"],
+ ["avaliacoes", "exigir_todas", "INTEGER NOT NULL DEFAULT 0 CHECK(exigir_todas IN (0,1))"],
+ ["avaliacoes", "exibir_nota", "INTEGER NOT NULL DEFAULT 1 CHECK(exibir_nota IN (0,1))"],
+ ["avaliacoes", "exibir_respostas", "INTEGER NOT NULL DEFAULT 0 CHECK(exibir_respostas IN (0,1))"],
+ ["avaliacoes", "exibir_comentarios", "INTEGER NOT NULL DEFAULT 1 CHECK(exibir_comentarios IN (0,1))"],
+ ["avaliacoes", "exibir_ranking", "INTEGER NOT NULL DEFAULT 0 CHECK(exibir_ranking IN (0,1))"],
+ ["avaliacoes", "publicada_em", "TEXT"],
+ ["avaliacoes", "publicada_por", "TEXT"],
+ ["avaliacoes", "cancelada_em", "TEXT"],
+ ["avaliacoes", "cancelada_por", "TEXT"],
+ ["avaliacoes", "motivo_cancelamento", "TEXT CHECK(motivo_cancelamento IS NULL OR length(motivo_cancelamento)<=500)"],
+ ["avaliacoes", "encerramento_modo", "TEXT CHECK(encerramento_modo IS NULL OR encerramento_modo IN ('AUTOMATICO','MANUAL'))"],
+ ["avaliacoes", "versao_publicada_id", "TEXT"],
+ ["avaliacao_tentativas", "versao_publicada_id", "TEXT"],
+ ["avaliacao_configuracoes", "fuso_horario", "TEXT NOT NULL DEFAULT 'America/Sao_Paulo' CHECK(length(fuso_horario) BETWEEN 3 AND 64)"]
+];
+
+export const ASSESSMENT_COLUMNS = [...ASSESSMENT_COLUMNS_M02, ...ASSESSMENT_COLUMNS_M04];
+const addColumn = ([table, column, definition]) => "ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition;
+export const ASSESSMENT_COLUMN_STATEMENTS = ASSESSMENT_COLUMNS_M02.map(addColumn);
+export const ASSESSMENT_COLUMN_STATEMENTS_M04 = ASSESSMENT_COLUMNS_M04.map(addColumn);
 
 export const ASSESSMENT_INDEXES_M02 = [
  "CREATE INDEX IF NOT EXISTS idx_avaliacao_questoes_banco_lista ON avaliacao_questoes(igreja_id,no_banco,arquivada_em,updated_at)",
@@ -283,6 +307,45 @@ export const ASSESSMENT_IMPORT_SCHEMA = [
 "CREATE INDEX IF NOT EXISTS idx_avaliacao_documentos_sha ON avaliacao_documentos(igreja_id,sha256)"
 ];
 
+// Missão 04: versões publicadas (imutáveis) e participantes individuais.
+// A situação CANCELADA não exige reconstruir a tabela avaliacoes (o CHECK de status da Missão 01 não a prevê):
+// a avaliação cancelada fica com status 'ENCERRADA' e cancelada_em preenchido, o que já impede novas tentativas.
+// Versionada em d1/migrations/0018_avaliacoes_ciclo.sql.
+export const ASSESSMENT_LIFECYCLE_SCHEMA = [
+`CREATE TABLE IF NOT EXISTS avaliacao_versoes (
+ id TEXT PRIMARY KEY NOT NULL,
+ igreja_id TEXT NOT NULL,
+ avaliacao_id TEXT NOT NULL,
+ numero INTEGER NOT NULL CHECK(numero>=1),
+ configuracao_json TEXT NOT NULL,
+ questoes_json TEXT NOT NULL,
+ total_questoes INTEGER NOT NULL CHECK(total_questoes>=1),
+ pontuacao_total REAL NOT NULL,
+ hash TEXT NOT NULL CHECK(length(hash)=64),
+ publicada_por TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ UNIQUE(igreja_id,id),
+ UNIQUE(avaliacao_id,numero),
+ FOREIGN KEY (igreja_id,avaliacao_id) REFERENCES avaliacoes(igreja_id,id),
+ FOREIGN KEY (igreja_id,publicada_por) REFERENCES pessoas(igreja_id,id)
+)`,
+"CREATE INDEX IF NOT EXISTS idx_avaliacao_versoes_avaliacao ON avaliacao_versoes(igreja_id,avaliacao_id,numero)",
+"CREATE TRIGGER IF NOT EXISTS trg_avaliacao_versoes_sem_update BEFORE UPDATE ON avaliacao_versoes BEGIN SELECT RAISE(ABORT,'avaliacao_versoes e imutavel'); END",
+"CREATE TRIGGER IF NOT EXISTS trg_avaliacao_versoes_sem_delete BEFORE DELETE ON avaliacao_versoes BEGIN SELECT RAISE(ABORT,'avaliacao_versoes e imutavel'); END",
+`CREATE TABLE IF NOT EXISTS avaliacao_participantes (
+ avaliacao_id TEXT NOT NULL,
+ igreja_id TEXT NOT NULL,
+ pessoa_id TEXT NOT NULL,
+ tipo TEXT NOT NULL CHECK(tipo IN ('INCLUIDO','EXCLUIDO')),
+ created_at TEXT NOT NULL,
+ PRIMARY KEY (avaliacao_id,pessoa_id),
+ FOREIGN KEY (igreja_id,avaliacao_id) REFERENCES avaliacoes(igreja_id,id),
+ FOREIGN KEY (igreja_id,pessoa_id) REFERENCES pessoas(igreja_id,id)
+)`,
+"CREATE INDEX IF NOT EXISTS idx_avaliacao_participantes_pessoa ON avaliacao_participantes(igreja_id,pessoa_id)",
+"CREATE INDEX IF NOT EXISTS idx_avaliacoes_publicacao ON avaliacoes(igreja_id,status,libera_em)"
+];
+
 let ready = false;
 
 async function ensureColumns(env) {
@@ -297,7 +360,7 @@ async function ensureColumns(env) {
   try { await env.DB.prepare("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition).run(); }
   catch (e) { if (!/duplicate column/i.test(String(e?.message))) throw e; } // outra instância já adicionou
  }
- await env.DB.batch([...ASSESSMENT_INDEXES_M02, ...ASSESSMENT_IMPORT_SCHEMA].map(sql => env.DB.prepare(sql)));
+ await env.DB.batch([...ASSESSMENT_INDEXES_M02, ...ASSESSMENT_IMPORT_SCHEMA, ...ASSESSMENT_LIFECYCLE_SCHEMA].map(sql => env.DB.prepare(sql)));
 }
 
 export async function ensureAssessmentSchema(env) {

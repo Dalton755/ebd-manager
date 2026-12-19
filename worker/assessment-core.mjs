@@ -3,8 +3,13 @@
 export const MANAGER_ROLES = ["ADMIN", "SUPERINTENDENTE", "PROFESSOR"];
 export const CHURCH_WIDE_ROLES = ["ADMIN", "SUPERINTENDENTE"];
 export const STATUSES = ["RASCUNHO", "AGENDADA", "LIBERADA", "ENCERRADA", "ARQUIVADA"];
-export const EDITABLE_STATUSES = ["RASCUNHO", "AGENDADA"];
-export const STUDENT_VISIBLE_STATUSES = ["LIBERADA", "ENCERRADA"];
+// Missão 04: depois de publicada (agendada ou disponível), a avaliação fica congelada. Para alterar uma
+// agendada, cancela-se o agendamento (ela volta a rascunho); disponíveis só aceitam reagendar o encerramento.
+export const EDITABLE_STATUSES = ["RASCUNHO"];
+// Agendadas aparecem ao aluno como "Próximas" (sem questões); canceladas nunca aparecem.
+export const STUDENT_VISIBLE_STATUSES = ["AGENDADA", "LIBERADA", "ENCERRADA"];
+const AUDIENCE_MODES = ["TODAS", "CLASSES", "ALUNOS"];
+const BOOL_FIELDS = ["embaralhar_questoes", "embaralhar_alternativas", "permite_biblia", "permite_voltar", "permite_revisar", "exigir_todas", "exibir_nota", "exibir_respostas", "exibir_comentarios", "exibir_ranking"];
 const RESULT_MODES = ["IMEDIATA", "APOS_ENCERRAMENTO", "MANUAL"];
 const RELEASE_MODES = ["MANUAL", "AGENDADA"];
 // Aceita UUIDs e os identificadores textuais usados pelo seed ADVE-HML
@@ -68,7 +73,9 @@ export const DEFAULTS = {
  descricao: "", instrucoes: "", congregacao_id: null, trimestre_id: null, aula_id: null,
  modo_liberacao: "MANUAL", libera_em: null, encerra_em: null, duracao_minutos: 30,
  tentativas_max: 1, pontuacao_maxima: 10, nota_minima: 6, embaralhar_questoes: 0,
- embaralhar_alternativas: 0, exibicao_resultado: "APOS_ENCERRAMENTO", permite_biblia: 1
+ embaralhar_alternativas: 0, exibicao_resultado: "APOS_ENCERRAMENTO", permite_biblia: 1,
+ publico_modo: "CLASSES", permite_voltar: 1, permite_revisar: 1, exigir_todas: 0,
+ exibir_nota: 1, exibir_respostas: 0, exibir_comentarios: 1, exibir_ranking: 0
 };
 
 export const SETTINGS_FIELDS = ["titulo", ...Object.keys(DEFAULTS)];
@@ -113,7 +120,9 @@ export function validateSettings(body, current = null) {
  data.nota_minima = pick("nota_minima");
  if (typeof data.nota_minima !== "number" || !Number.isFinite(data.nota_minima) || data.nota_minima < 0) errors.push("A nota mínima deve ser zero ou maior.");
  else if (typeof data.pontuacao_maxima === "number" && data.nota_minima > data.pontuacao_maxima) errors.push("A nota mínima não pode superar a pontuação máxima.");
- for (const key of ["embaralhar_questoes", "embaralhar_alternativas", "permite_biblia"]) {
+ data.publico_modo = pick("publico_modo");
+ if (!AUDIENCE_MODES.includes(data.publico_modo)) errors.push("Forma de seleção do público inválida.");
+ for (const key of BOOL_FIELDS) {
   const value = Object.hasOwn(body, key) ? bool(body[key], undefined) : base[key];
   if (value !== 0 && value !== 1) errors.push("Valor inválido em " + key + ".");
   data[key] = value;
@@ -121,10 +130,19 @@ export function validateSettings(body, current = null) {
  return errors.length ? {errors} : {data};
 }
 
-export function validateClassIds(value) {
- if (!Array.isArray(value) || value.length < 1 || value.length > 50) return {errors: ["Selecione de 1 a 50 classes."]};
+export function validateClassIds(value, max = 50) {
+ if (!Array.isArray(value) || value.length < 1 || value.length > max) return {errors: ["Selecione de 1 a " + max + " classes."]};
  const ids = [...new Set(value)];
  if (!ids.every(isId)) return {errors: ["Classe inválida."]};
+ return {ids};
+}
+
+// Lista de pessoas (alunos incluídos ou excluídos). Vazia é permitida quando `min` = 0.
+export function validatePersonIds(value, {min = 0, max = 500, label = "alunos"} = {}) {
+ if (value === undefined || value === null) value = [];
+ if (!Array.isArray(value) || value.length < min || value.length > max) return {errors: [min ? "Selecione de " + min + " a " + max + " " + label + "." : "Informe no máximo " + max + " " + label + "."]};
+ const ids = [...new Set(value)];
+ if (!ids.every(isId)) return {errors: ["Aluno inválido."]};
  return {ids};
 }
 
@@ -138,9 +156,7 @@ export function managerView(row, extra = {}) {
  const {chave_idempotencia, operacao_id, ...rest} = row;
  return {
   ...rest,
-  embaralhar_questoes: boolView(row.embaralhar_questoes),
-  embaralhar_alternativas: boolView(row.embaralhar_alternativas),
-  permite_biblia: boolView(row.permite_biblia),
+  ...Object.fromEntries(BOOL_FIELDS.map(k => [k, boolView(row[k])])),
   ...extra
  };
 }
@@ -160,6 +176,9 @@ export function studentView(row, extra = {}) {
   pontuacao_maxima: row.pontuacao_maxima,
   nota_minima: row.nota_minima,
   permite_biblia: boolView(row.permite_biblia),
+  permite_voltar: boolView(row.permite_voltar),
+  permite_revisar: boolView(row.permite_revisar),
+  exigir_todas: boolView(row.exigir_todas),
   professor: row.criador_nome ?? null,
   ...extra
  };
