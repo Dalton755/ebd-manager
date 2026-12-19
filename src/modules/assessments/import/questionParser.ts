@@ -283,9 +283,10 @@ export function parseDocument(text: string, findRefs?: ReferenceFinder): ParseRe
   const gabarito = keyLines.length ? parseAnswerKeyLines(keyLines) : null;
   const avisos = [...warnings];
   if (gabarito) avisos.push(...mergeAnswerKey(questoes, gabarito));
-  const firstLine = preamble[0] ?? null;
-  const titulo = firstLine && firstLine.length <= 120 && !/^instru/i.test(firstLine) ? firstLine : null;
-  const instrucoes = preamble.slice(titulo ? 1 : 0).map(l => l.replace(/^instru[çc][õo]es\s*:?\s*/i, "")).filter(Boolean).join("\n");
+  // Título: a primeira linha que parece nome de avaliação ("Avaliação…", "Prova…"); senão, a primeira linha curta.
+  const candidates = preamble.slice(0, 4).filter(l => l.length <= 120 && !/^instru/i.test(l));
+  const titulo = candidates.find(l => /^(?:avalia[çc][ãa]o|prova|teste|exerc[íi]cios?|question[áa]rio|atividade)\b/i.test(l)) ?? candidates[0] ?? null;
+  const instrucoes = preamble.filter(l => l !== titulo).map(l => l.replace(/^instru[çc][õo]es\s*:?\s*/i, "")).filter(Boolean).join("\n");
   if (!questoes.length) avisos.push("Nenhuma questão numerada foi reconhecida. Confira o texto ou adicione as questões manualmente.");
   return { titulo, instrucoes, questoes, gabarito, avisos };
 }

@@ -18,7 +18,7 @@ test("PDF objetivo: extrai texto e reconhece questões com respostas e referênc
   assert.equal(pdf.escaneado, false);
   assert.match(pdf.texto, /Quem construiu a arca\?/);
   const r = parseDocument(pdf.texto, extrairReferenciasBiblicas);
-  assert.equal(r.titulo, "Igreja Fictícia Esperança — EBD");
+  assert.equal(r.titulo, "Avaliação Fictícia: Os Patriarcas");
   assert.equal(r.questoes.length, 4);
   assert.deepEqual(r.questoes.map(correct), [["Noé"], ["Abraão"], ["José"], ["Verdadeiro"]]);
   assert.equal(r.questoes[1].pontuacao, 2);

@@ -64,6 +64,8 @@ import { AssessmentDetailPage } from "@/modules/assessments/pages/AssessmentDeta
 import { QuestionBankPage } from "@/modules/assessments/pages/QuestionBankPage";
 import { QuestionEditorPage } from "@/modules/assessments/pages/QuestionEditorPage";
 import { AssessmentPreviewPage } from "@/modules/assessments/pages/AssessmentPreviewPage";
+import { ImportWizardPage } from "@/modules/assessments/pages/ImportWizardPage";
+import { ImportHistoryPage } from "@/modules/assessments/pages/ImportHistoryPage";
 
 
 function RotaInicial() {
@@ -645,6 +647,14 @@ export const router = createBrowserRouter([
             {
                 path: "avaliacoes/nova",
                 element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><AssessmentFormPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/importar",
+                element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><ImportWizardPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/importacoes",
+                element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><ImportHistoryPage /></PermissionRoute>,
             },
             {
                 path: "avaliacoes/lista/:secao",

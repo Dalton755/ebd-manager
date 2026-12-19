@@ -4,7 +4,7 @@
 // Uso (no workflow): node scripts/hml-smoke-permissoes.mjs <origin> <arquivo wrangler>
 import {execFileSync} from "node:child_process";
 import {createHash, randomBytes} from "node:crypto";
-import {writeFileSync} from "node:fs";
+import {readFileSync, writeFileSync} from "node:fs";
 
 const [origin, config] = process.argv.slice(2);
 if (!/^https:\/\/[a-z0-9.-]+$/.test(origin || "") || !config) { console.error("uso: origin config"); process.exit(2); }
@@ -107,6 +107,31 @@ try {
  check("administrador arquiva sem apagar", arch.status === 200 && arch.body.status === "ARQUIVADA");
  check("sem sessão a API responde 401", (await fetch(target + "/api/avaliacoes")).status === 401);
  check("origem estranha é recusada", (await call("admin", "POST", "/api/avaliacoes", input, {Origin: "https://malicioso.example"})).status === 403);
+
+ // Missão 03: importação de documentos (texto, PDF fictício, banco de questões e isolamento)
+ const I = "/api/avaliacoes/importacoes";
+ const txt = await call("prof", "POST", I, {origem: "TEXTO", nome: "Smoke importação", texto: "1. Quem construiu a arca?\nA) Moisés\nB) Noé\n\nGABARITO\n1 — B"}, {"Idempotency-Key": "smoke" + randomBytes(8).toString("hex")});
+ const impId = txt.body.importacao?.id;
+ check("professor inicia importação por texto", txt.status === 201 && !!impId, "HTTP " + txt.status);
+ check("aluno não acessa importações", (await call("aluno", "GET", I)).status === 403 && (await call("aluno", "GET", I + "/" + impId)).status === 403);
+ check("admin de outra igreja não vê a importação", (await call("adminB", "GET", I + "/" + impId)).status === 404 && !((await call("adminB", "GET", I)).body.items ?? []).some(i => i.id === impId));
+ const qImp = {tipo: "MULTIPLA_UMA", enunciado: "Quem construiu a arca? (importação automática)", alternativas: [{texto: "Moisés", correta: false}, {texto: "Noé", correta: true}]};
+ const conf = await call("prof", "POST", I + "/" + impId + "/confirmar", {destino: "BANCO", questoes: [qImp]});
+ const conf2 = await call("prof", "POST", I + "/" + impId + "/confirmar", {destino: "BANCO", questoes: [qImp]});
+ check("confirmação grava no banco uma única vez", conf.status === 201 && conf2.status === 200 && conf2.body.ja_concluida === true, "HTTP " + conf.status + "/" + conf2.status);
+ const pdfBytes = readFileSync(new URL("../tests/fixtures/importacao/prova-objetiva.pdf", import.meta.url));
+ const up = await fetch(target + I, {method: "POST", headers: {Cookie: "__Host-ebd_session=" + tokens.prof, Origin: origin, "Content-Type": "application/pdf", "X-File-Name": "smoke-prova-ficticia.pdf"}, body: pdfBytes});
+ const upBody = await up.json().catch(() => ({}));
+ if (up.status === 503) console.log("::warning::R2 indisponível: envio de arquivo não verificado.");
+ else {
+  check("PDF fictício é aceito e guardado no R2", up.status === 201 && upBody.importacao?.documento?.tamanho_bytes === pdfBytes.length, "HTTP " + up.status);
+  const orig = await fetch(target + I + "/" + upBody.importacao?.id + "/original", {headers: {Cookie: "__Host-ebd_session=" + tokens.prof}});
+  check("original baixado com proteção (anexo e sandbox)", orig.status === 200 && /attachment/.test(orig.headers.get("content-disposition") ?? "") && /sandbox/.test(orig.headers.get("content-security-policy") ?? ""), "HTTP " + orig.status);
+  check("outra igreja não baixa o original", (await fetch(target + I + "/" + upBody.importacao?.id + "/original", {headers: {Cookie: "__Host-ebd_session=" + tokens.adminB}})).status === 404);
+  await call("prof", "POST", I + "/" + upBody.importacao?.id + "/cancelar", {});
+ }
+ const fake = await fetch(target + I, {method: "POST", headers: {Cookie: "__Host-ebd_session=" + tokens.prof, Origin: origin, "Content-Type": "application/pdf", "X-File-Name": "falso.pdf"}, body: "<html><script>alert(1)</script></html>"});
+ check("arquivo falso é recusado", [415, 422, 503].includes(fake.status), "HTTP " + fake.status);
 
  // Missão 02.1: leitor bíblico (serviço existente, cache D1 compartilhado de 14 dias)
  if (process.env.BIBLE_EXPECTED === "true") {
