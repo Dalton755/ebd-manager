@@ -38,9 +38,10 @@ async function oneQuestion(env, church, where, args) {
 }
 
 // Instruções que gravam uma questão nova (e suas alternativas) de forma atômica.
-function insertOps(env, {id, church, avaliacaoId, origem, noBanco, trimestre, ordem, data, actorId, now, op, guard = null}) {
- const cols = ["id", "igreja_id", "avaliacao_id", "origem_questao_id", "no_banco", "trimestre_id", "ordem", ...Q_COLS, "criado_por", "atualizado_por", "versao", "operacao_id", "created_at", "updated_at"];
- const values = [id, church, avaliacaoId, origem, noBanco, trimestre, ordem, ...qValues(data), actorId, actorId, 1, op, now, now];
+// `documento` (Missão 03) liga a questão ao documento importado de onde ela veio.
+export function insertOps(env, {id, church, avaliacaoId, origem, noBanco, trimestre, ordem, data, actorId, now, op, guard = null, documento = null}) {
+ const cols = ["id", "igreja_id", "avaliacao_id", "origem_questao_id", "documento_id", "no_banco", "trimestre_id", "ordem", ...Q_COLS, "criado_por", "atualizado_por", "versao", "operacao_id", "created_at", "updated_at"];
+ const values = [id, church, avaliacaoId, origem, documento, noBanco, trimestre, ordem, ...qValues(data), actorId, actorId, 1, op, now, now];
  const sql = "INSERT INTO avaliacao_questoes(" + cols.join(",") + ") SELECT " + cols.map(() => "?").join(",") + (guard ? " WHERE " + guard.sql : "");
  return [
   env.DB.prepare(sql).bind(...values, ...(guard ? guard.args : [])),

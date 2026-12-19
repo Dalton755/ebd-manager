@@ -8,6 +8,7 @@ import {
  managerView, studentView, isId, SETTINGS_FIELDS
 } from "./assessment-core.mjs";
 import {assessmentQuestionRoutes, bankRoutes, redistribute} from "./assessment-questions.mjs";
+import {importRoutes} from "./assessment-imports.mjs";
 
 export const reply = (data, status = 200) => Response.json(data, {status, headers: {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}});
 export const fail = (error, status, extra = {}) => reply({error, ...extra}, status);
@@ -274,6 +275,10 @@ export async function assessments(req, env) {
   if (id === "banco") {
    if (!MANAGER_ROLES.includes(actor.perfil)) return fail("Você não possui permissão para acessar o banco de questões.", 403);
    return bankRoutes(env, actor, parts, method, req, url);
+  }
+  if (id === "importacoes") {
+   if (!MANAGER_ROLES.includes(actor.perfil)) return fail("Você não possui permissão para importar documentos.", 403);
+   return importRoutes(env, actor, scope, parts, method, req, url);
   }
   if (!isId(id)) return fail("Avaliação inválida.", 400);
   if (parts.length === 3 && method === "GET") return detail(env, actor, scope, id);

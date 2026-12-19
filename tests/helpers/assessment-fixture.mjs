@@ -14,7 +14,7 @@ const PEOPLE = {
  pastorA: [IG_A, "PASTOR", null], adminB: [IG_B, "ADMIN", null], alunoB: [IG_B, "ALUNO", CB]
 };
 
-export async function setup() {
+export async function setup(extraEnv = {}) {
  resetAssessmentSchemaCache();
  const {db, DB} = createD1(["0001_core.sql", "0004_lessons.sql"]);
  db.exec(`INSERT INTO igrejas(id,nome) VALUES ('${IG_A}','Igreja A'),('${IG_B}','Igreja B');
@@ -30,15 +30,23 @@ export async function setup() {
   tokens[name] = token; ids[name] = p;
  }
  db.prepare("INSERT INTO aulas(id,trimestre_id,classe_id,numero,titulo,data,professor_id) VALUES (?,?,?,1,'Aula','2026-12-20',?)").run(AULA2, TRI, C2, ids.prof2);
+ const env = {DB, ...extraEnv};
+ // Requisição sem conversão para JSON (arquivos binários e respostas que não são JSON).
+ const raw = async (who, method, path, body, headers = {}) => {
+  const h = new Headers(headers);
+  if (who) h.set("Cookie", [h.get("Cookie"), "__Host-ebd_session=" + tokens[who]].filter(Boolean).join("; "));
+  if (method !== "GET" && !h.has("Origin")) h.set("Origin", ORIGIN);
+  return assessments(new Request(ORIGIN + path, {method, headers: h, body}), env);
+ };
  const call = async (who, method, path, body, headers = {}) => {
   const h = new Headers(headers);
   if (who) h.set("Cookie", "__Host-ebd_session=" + tokens[who]);
   if (method !== "GET" && !h.has("Origin")) h.set("Origin", ORIGIN);
   if (body !== undefined) h.set("Content-Type", "application/json");
-  const res = await assessments(new Request(ORIGIN + path, {method, headers: h, body: body === undefined ? undefined : JSON.stringify(body)}), {DB});
+  const res = await assessments(new Request(ORIGIN + path, {method, headers: h, body: body === undefined ? undefined : JSON.stringify(body)}), env);
   return {status: res.status, body: await res.json()};
  };
- return {db, DB, call, ids};
+ return {db, DB, env, call, raw, ids};
 }
 
 export const newAssessment = (extra = {}) => ({titulo: "Avaliação do 4º trimestre", classes: [C1], duracao_minutos: 40, ...extra});

@@ -134,7 +134,7 @@ jobs:
           o="${{ steps.infra.outputs.origin }}"
           # Aguarda a versão com os secrets do Google (publicada pelo `secret bulk`) entrar no ar.
           for i in $(seq 1 12); do code=$(curl -s -o /tmp/h.json -w '%{http_code}' "$o/api/health" || true); [ "$code" = 200 ] && [ "$(jq -r .auth.google_client_secret_configured /tmp/h.json)" = true ] && { [ "${{ steps.bible.outputs.configured }}" != true ] || [ "$(jq -r .bible_api_configured /tmp/h.json)" = true ]; } && break; sleep 5; done
-          echo "::notice::health: $(jq -c '{revision,d1_connected,assessment_tables,bible_api_configured,auth:{schema_ready:.auth.schema_ready,google_client_id_configured:.auth.google_client_id_configured,google_client_secret_configured:.auth.google_client_secret_configured,request_origin_matches:.auth.request_origin_matches}}' /tmp/h.json)"
+          echo "::notice::health: $(jq -c '{revision,d1_connected,assessment_tables,bible_api_configured,r2_binding_present,import_max_bytes,auth:{schema_ready:.auth.schema_ready,google_client_id_configured:.auth.google_client_id_configured,google_client_secret_configured:.auth.google_client_secret_configured,request_origin_matches:.auth.request_origin_matches}}' /tmp/h.json)"
           test "$(jq -r .d1_connected /tmp/h.json)" = true
           test "$(jq -r .auth.schema_ready /tmp/h.json)" = true
           test "$(jq -r .auth.google_client_secret_configured /tmp/h.json)" = true

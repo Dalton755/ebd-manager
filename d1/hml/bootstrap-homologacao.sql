@@ -538,6 +538,40 @@ ALTER TABLE avaliacao_questoes ADD COLUMN operacao_id TEXT;
 CREATE INDEX IF NOT EXISTS idx_avaliacao_questoes_banco_lista ON avaliacao_questoes(igreja_id,no_banco,arquivada_em,updated_at);
 CREATE INDEX IF NOT EXISTS idx_avaliacao_questoes_origem ON avaliacao_questoes(igreja_id,origem_questao_id);
 
+-- >>> 0017_avaliacoes_importacoes.sql
+-- EBD Manager: Avaliações, Missão 03 (importação de documentos).
+-- Não destrutiva: somente CREATE TABLE/INDEX IF NOT EXISTS. Nenhum dado é alterado ou removido.
+-- Fonte única: worker/assessment-schema.mjs (o Worker cria a mesma tabela sob demanda quando faltar).
+CREATE TABLE IF NOT EXISTS avaliacao_importacoes (
+ id TEXT PRIMARY KEY NOT NULL,
+ igreja_id TEXT NOT NULL REFERENCES igrejas(id),
+ documento_id TEXT,
+ origem TEXT NOT NULL CHECK(origem IN ('PDF','DOCX','GOOGLE_DOCS','TEXTO')),
+ nome TEXT NOT NULL CHECK(length(nome) BETWEEN 1 AND 255),
+ link_origem TEXT CHECK(link_origem IS NULL OR length(link_origem)<=500),
+ texto_extraido TEXT CHECK(texto_extraido IS NULL OR length(texto_extraido)<=200000),
+ rascunho_json TEXT CHECK(rascunho_json IS NULL OR length(rascunho_json)<=600000),
+ status TEXT NOT NULL DEFAULT 'RASCUNHO' CHECK(status IN ('RASCUNHO','CONCLUIDA','CANCELADA')),
+ questoes_identificadas INTEGER NOT NULL DEFAULT 0 CHECK(questoes_identificadas BETWEEN 0 AND 1000),
+ questoes_importadas INTEGER NOT NULL DEFAULT 0 CHECK(questoes_importadas BETWEEN 0 AND 1000),
+ destino_tipo TEXT CHECK(destino_tipo IS NULL OR destino_tipo IN ('NOVA_AVALIACAO','AVALIACAO','BANCO')),
+ avaliacao_id TEXT,
+ chave_idempotencia TEXT CHECK(chave_idempotencia IS NULL OR length(chave_idempotencia)<=100),
+ operacao_id TEXT,
+ criado_por TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ concluida_em TEXT,
+ UNIQUE(igreja_id,id),
+ UNIQUE(igreja_id,criado_por,chave_idempotencia),
+ FOREIGN KEY (igreja_id,documento_id) REFERENCES avaliacao_documentos(igreja_id,id),
+ FOREIGN KEY (igreja_id,avaliacao_id) REFERENCES avaliacoes(igreja_id,id),
+ FOREIGN KEY (igreja_id,criado_por) REFERENCES pessoas(igreja_id,id)
+);
+CREATE INDEX IF NOT EXISTS idx_avaliacao_importacoes_lista ON avaliacao_importacoes(igreja_id,created_at);
+CREATE INDEX IF NOT EXISTS idx_avaliacao_importacoes_autor ON avaliacao_importacoes(igreja_id,criado_por,created_at);
+CREATE INDEX IF NOT EXISTS idx_avaliacao_documentos_sha ON avaliacao_documentos(igreja_id,sha256);
+
 CREATE TABLE IF NOT EXISTS d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);
 INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0001_core.sql');
 INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0002_join_rate_limit.sql');
@@ -553,3 +587,4 @@ INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0011_contributions.sql');
 INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0012_contribution_operations.sql');
 INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0015_avaliacoes.sql');
 INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0016_avaliacoes_questoes.sql');
+INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0017_avaliacoes_importacoes.sql');

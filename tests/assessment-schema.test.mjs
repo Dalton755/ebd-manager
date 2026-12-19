@@ -79,3 +79,33 @@ test("migração 0016 só adiciona colunas e índices, e equivale à autoatualiz
  await ensureAssessmentSchema({DB: b.DB}); // idempotente
  a.db.close(); b.db.close(); resetAssessmentSchemaCache();
 });
+
+test("migração 0017 só cria a tabela de importações e equivale à autoatualização do Worker", async () => {
+ const {ASSESSMENT_IMPORT_SCHEMA} = await import("../worker/assessment-schema.mjs");
+ const file = readFileSync(new URL("../d1/migrations/0017_avaliacoes_importacoes.sql", import.meta.url), "utf8");
+ for (const statement of ASSESSMENT_IMPORT_SCHEMA) {
+  assert.ok(file.includes(statement), "instrução ausente: " + statement.slice(0, 60));
+  assert.match(statement, /^CREATE (TABLE|INDEX) IF NOT EXISTS /);
+ }
+ assert.doesNotMatch(file, /^\s*(DROP|DELETE|UPDATE|ALTER|INSERT|REPLACE)\b/im);
+ const all = ["0015_avaliacoes.sql", "0016_avaliacoes_questoes.sql"];
+ const a = createD1([...BASE, ...all, "0017_avaliacoes_importacoes.sql"]);
+ const b = createD1([...BASE, ...all]);
+ resetAssessmentSchemaCache();
+ await ensureAssessmentSchema({DB: b.DB});
+ assert.deepEqual(schemaOf(a.db), schemaOf(b.db));
+ a.db.exec("INSERT INTO igrejas(id,nome) VALUES ('ig','A'),('ig2','B')");
+ a.db.exec("INSERT INTO pessoas(id,igreja_id,nome,email,perfil,status) VALUES ('p1','ig','Prof','p1@x','PROFESSOR','ATIVO'),('p2','ig2','Outro','p2@x','PROFESSOR','ATIVO')");
+ const ins = (extra = {}) => {
+  const row = {id: "i" + Math.random(), igreja_id: "ig", origem: "TEXTO", nome: "Prova", criado_por: "p1", created_at: "x", updated_at: "x", ...extra};
+  const keys = Object.keys(row);
+  a.db.prepare("INSERT INTO avaliacao_importacoes(" + keys.join(",") + ") VALUES (" + keys.map(() => "?").join(",") + ")").run(...Object.values(row));
+ };
+ ins({chave_idempotencia: "k"});
+ assert.throws(() => ins({chave_idempotencia: "k"}), /UNIQUE/);
+ assert.throws(() => ins({criado_por: "p2"}), /FOREIGN KEY/, "autor de outra igreja");
+ assert.throws(() => ins({origem: "EXE"}), /CHECK/);
+ assert.throws(() => ins({status: "OUTRO"}), /CHECK/);
+ assert.throws(() => ins({documento_id: "doc-inexistente"}), /FOREIGN KEY/);
+ a.db.close(); b.db.close(); resetAssessmentSchemaCache();
+});
