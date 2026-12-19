@@ -3,7 +3,7 @@
 **Data:** 18/12/2026
 **Branch:** `feat/avaliacoes-missao-01`
 **Homologação:** https://ebd-manager-avaliacoes-hml.nethanel-tec.workers.dev
-**Situação:** correção publicada. Falta cadastrar no GitHub o secret com a chave da API.Bible: é a única ação do Product Owner.
+**Situação:** concluída. Leitor bíblico funcionando na homologação com ARC, ARA e NAA (validado em 19/12/2026, depois que o Product Owner cadastrou o secret `EBD_AVALIACOES_HML_BIBLE_API_KEY`).
 
 ## 1. Diagnóstico
 
@@ -59,6 +59,7 @@ O Worker `ebd-manager-avaliacoes-hml` não tinha `BIBLE_API_KEY`, por isso respo
 |---|---|
 | `npm test` | **67/67** (6 novos em `tests/bible-preview.test.mjs`, com a API.Bible simulada) |
 | Smoke de permissões na homologação (deploy `770275f`) | 26/26; as verificações bíblicas foram puladas por falta do secret |
+| **Smoke na homologação real com a chave (nova execução do deploy de `eac27b0`, 19/12/2026)** | **35/35**, incluindo as 7 verificações bíblicas e as 2 da Missão 02 |
 | Modal no Chrome em celular (390 px), com respostas simuladas | carregando, ARC, ARA, NAA, indisponível e "Tentar novamente": OK; nenhum texto técnico visível |
 | Build e lint do módulo | sem erros |
 
@@ -70,6 +71,25 @@ Testes do serviço bíblico (`tests/bible-preview.test.mjs`):
 4. Referências inválidas (livro, tradução, capítulo e intervalo) recebem 400 sem chamar a API. Versículo inexistente recebe 404 e não é guardado.
 5. API fora do ar recebe 503 com mensagem simples; limite atingido mostra a mensagem de limite. Quando a API volta, a consulta funciona, e passagens já guardadas continuam disponíveis mesmo com a API fora do ar. Sem chave: "API.Bible não configurada.".
 6. Aluno com tentativa em avaliação sem Bíblia recebe 403; avaliação com Bíblia libera; professor não é afetado; ao finalizar a tentativa, a consulta volta a ser liberada.
+
+### Validação na homologação real (19/12/2026)
+
+Execução: https://github.com/Dalton755/ebd-manager/actions/runs/50411637829 (concluída com sucesso).
+
+| Verificação | Resultado |
+|---|---|
+| Secret aplicado | `BIBLE_API_KEY` do Worker gravada a partir de `EBD_AVALIACOES_HML_BIBLE_API_KEY` (valor não exibido); health `bible_api_configured: true` |
+| `/api/bible/status` | API.Bible conectada; ARC, ARA e NAA disponíveis na licença |
+| Gênesis 6:14 em ARC | 200, versículo 14 com crédito (primeira leitura: API) |
+| Gênesis 6:14 em ARA | 200 (primeira leitura: API) |
+| Gênesis 6:14 em NAA | 200 (primeira leitura: API) |
+| Repetição pelo mesmo usuário (ARC) | saiu do **cache D1**, sem chamada |
+| Outro usuário (aluno) lendo a mesma passagem | saiu do **cache D1**, sem chamada |
+| Referências e traduções inválidas | 400, sem chamar a API |
+| Versículo inexistente (Gênesis 6:99) | 404 com mensagem simples, sem detalhes técnicos |
+| **Consumo real da API.Bible nesta execução** | **4 chamadas:** 3 passagens (uma por tradução) + 1 do versículo inexistente. A repetição e o outro usuário gastaram 0 chamadas. O catálogo já estava em cache. |
+
+Nas próximas leituras de Gênesis 6:14, de qualquer usuário da homologação, o texto sai do D1 por 14 dias sem gastar chamadas. Produção e integração ADVE não foram alteradas, e sua conta continua ADMIN da ADVE-HML.
 
 ## 4. Arquivos
 - Modificados:
@@ -83,21 +103,18 @@ Testes do serviço bíblico (`tests/bible-preview.test.mjs`):
 
 ## 5. Commits
 - `770275f` fix(biblia): leitor bíblico na homologação de Avaliações (Missão 02.1)
+- `eac27b0` docs(avaliacoes): relatório da Missão 02.1
+- o commit desta atualização do relatório
 
-## 6. Ação necessária do Product Owner
+## 6. Ação do Product Owner
 
-Cadastrar em GitHub → repositório `ebd-manager` → Settings → Secrets and variables → Actions → **New repository secret**:
-
-- **Nome:** `EBD_AVALIACOES_HML_BIBLE_API_KEY`
-- **Valor:** a mesma chave da API.Bible que o EBD Manager já usa. Não é preciso criar outra conta. A chave está no painel da API.Bible, em "Apps", na aplicação do EBD Manager.
-
-Depois disso, basta avisar. Um novo deploy grava a chave na homologação e roda as verificações bíblicas automaticamente.
+Concluída: o secret `EBD_AVALIACOES_HML_BIBLE_API_KEY` foi cadastrado em 19/12/2026. Os próximos deploys reaplicam a chave automaticamente.
 
 ## 7. Riscos
 - A chave é a mesma dos outros ambientes, então o consumo da homologação soma no mesmo limite do plano. O cache de 14 dias e o compartilhamento entre usuários mantêm esse consumo baixo; o smoke registra quantas chamadas cada deploy gastou.
 - Se a chave cadastrada não tiver licença de ARC, ARA ou NAA, o smoke acusa qual tradução falhou.
 
-## 8. Checklist de validação manual (após o secret)
+## 8. Checklist de validação manual
 
 | # | Caminho | Como testar | Esperado |
 |---|---|---|---|
