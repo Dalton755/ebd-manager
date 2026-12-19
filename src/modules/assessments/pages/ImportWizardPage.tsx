@@ -252,6 +252,7 @@ function SelectStep({ info, googleError, onClearError, onStarted }: { info: Impo
     setBusy("Enviando " + file.name + "...");
     try {
       const res = await ImportService.uploadFile(file, MIME[kind], newIdempotencyKey());
+      for (const aviso of res.avisos ?? []) toast.info(aviso, { duration: 8000 });
       if (res.anteriores.length) { setDuplicate({ rec: res.importacao, previous: res.anteriores, file }); setBusy(null); return; }
       await extract(res.importacao, file);
     } catch (e) {

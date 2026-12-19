@@ -104,7 +104,7 @@ test("arquivos inválidos, grandes, com macros ou scripts são recusados", async
   assert.equal((await w.upload("prof1", "vazio.pdf", new Uint8Array(0), PDF)).status, 400);
   const js = Buffer.concat([pdf.subarray(0, pdf.length - 6), Buffer.from("\n<< /S /JavaScript /JS (app.alert(1)) >>\n%%EOF\n")]);
   const script = await w.upload("prof1", "script.pdf", js, PDF);
-  assert.equal(script.status, 422); assert.match(script.body.error, /scripts/);
+  assert.equal(script.status, 422); assert.match(script.body.error, /JavaScript/); assert.equal(script.body.motivo, "pdf_javascript");
   const macro = await w.upload("prof1", "macro.docx", fixture("prova-com-macro.docx"), DOCX);
   assert.equal(macro.status, 422); assert.match(macro.body.error, /macros/);
   const html = await w.upload("prof1", "pagina.docx", Buffer.from("<html><script>alert(1)</script></html>"), DOCX);
@@ -344,5 +344,23 @@ test("Google Docs: documento sem acesso, API desativada e autorização negada n
   const denied = await w.raw("prof1", "GET", "/api/avaliacoes/importacoes/google/callback?error=access_denied&state=" + state, undefined, {Cookie: cookie});
   assert.equal(location(denied).searchParams.get("erro"), "google_negado");
   assert.equal(w.db.prepare("SELECT count(*) n FROM avaliacao_importacoes").get().n, 0);
+ } finally { w.db.close(); }
+});
+
+test("Missão 03.1: PDF com Content Credentials é aceito; anexos e ações perigosas seguem recusados", async () => {
+ const w = await world();
+ try {
+  const ok = await w.upload("prof1", "Prova com credenciais.pdf", fixture("prova-content-credentials.pdf"), PDF);
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  assert.match(ok.body.avisos[0], /Content Credentials/);
+  const ok2 = await w.upload("prof1", "Prova acrobat.pdf", fixture("prova-content-credentials-objstm.pdf"), PDF);
+  assert.equal(ok2.status, 201);
+  for (const [f, motivo] of [["malicioso-anexo-exe.pdf", "pdf_anexo_executavel"], ["malicioso-c2pa-falso.pdf", "pdf_c2pa_invalido"], ["malicioso-javascript-oculto.pdf", "pdf_javascript"], ["malicioso-launch.pdf", "pdf_acao_perigosa"], ["malicioso-anexo-comum.pdf", "pdf_anexo_nao_permitido"]]) {
+   const r = await w.upload("prof1", f, fixture(f), PDF);
+   assert.equal(r.status, 422, f); assert.equal(r.body.motivo, motivo, f);
+  }
+  assert.equal(w.MEDIA.store.size, 2, "somente os PDFs aceitos foram guardados");
+  const ev = w.db.prepare("SELECT detalhes_json FROM avaliacao_eventos WHERE tipo='IMPORTACAO_INICIADA'").all().map(r => JSON.parse(r.detalhes_json));
+  assert.ok(ev.every(e => JSON.stringify(e.metadados) === JSON.stringify(["C2PA"])), "auditoria registra os metadados aceitos");
  } finally { w.db.close(); }
 });

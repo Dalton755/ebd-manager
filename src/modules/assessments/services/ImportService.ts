@@ -31,7 +31,7 @@ export type ImportList = {
   google_disponivel: boolean;
   armazenamento_disponivel: boolean;
 };
-type Created = { importacao: ImportRecord; anteriores: PreviousImport[]; repetida?: boolean };
+type Created = { importacao: ImportRecord; anteriores: PreviousImport[]; repetida?: boolean; avisos?: string[] };
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch("/api/avaliacoes/importacoes" + path, { credentials: "same-origin", cache: "no-store", ...init });

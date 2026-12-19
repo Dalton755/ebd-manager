@@ -17,6 +17,7 @@ import {reply, fail, readBody, event, findForActor} from "./assessments-preview.
 import {insertOps, redistribute} from "./assessment-questions.mjs";
 import {originOf} from "./auth-preview.mjs";
 import {googleDocToText, googleDocId} from "./google-docs-text.mjs";
+import {inspectPdfSafe} from "./pdf-inspect.mjs";
 
 const MB = 1024 * 1024;
 export const DEFAULT_MAX_BYTES = 10 * MB;
@@ -59,16 +60,11 @@ async function readLimited(req, limit) {
  return {bytes};
 }
 
-// Recusa PDFs com ações executáveis ou anexos embutidos (o conteúdo nunca é executado, mas também não é guardado).
-const PDF_DANGER = /\/(?:JavaScript|Launch|EmbeddedFiles?|RichMedia)\b/;
+// PDFs passam pela validação estrutural (worker/pdf-inspect.mjs): Content Credentials (C2PA) válidas são
+// aceitas como metadados; JavaScript, ações perigosas ou automáticas e outros anexos continuam recusados.
 export function inspectPdf(bytes) {
- const head = String.fromCharCode(...bytes.subarray(0, Math.min(1024, bytes.length)));
- if (!head.startsWith("%PDF-")) return "O conteúdo do arquivo não é um PDF válido.";
- // Bytes ASCII sobrevivem à decodificação UTF-8 tolerante, o que basta para procurar os marcadores.
- const text = new TextDecoder("utf-8").decode(bytes);
- if (!/%%EOF\s*$/.test(text.slice(-2048))) return "O PDF está incompleto ou corrompido.";
- if (PDF_DANGER.test(text)) return "O PDF contém scripts, ações automáticas ou anexos embutidos e não pode ser importado. Exporte novamente como PDF simples.";
- return null;
+ const result = inspectPdfSafe(bytes);
+ return result.ok ? null : result.message;
 }
 
 export function inspectDocx(bytes) {
@@ -177,9 +173,9 @@ const idempotencyKey = req => {
  return key && /^[A-Za-z0-9_-]{8,100}$/.test(key) ? key : null;
 };
 
-async function created(env, actor, result) {
+async function created(env, actor, result, avisos = []) {
  const row = await findImport(env, actor, result.id);
- return reply({importacao: view(row, true), anteriores: await previousImports(env, actor, row.documento_id, row.id), repetida: result.repeated}, result.repeated ? 200 : 201);
+ return reply({importacao: view(row, true), anteriores: await previousImports(env, actor, row.documento_id, row.id), repetida: result.repeated, avisos}, result.repeated ? 200 : 201);
 }
 
 async function createFromText(env, actor, req) {
@@ -206,8 +202,15 @@ async function createFromFile(env, actor, req) {
  const {bytes, tooLarge} = await readLimited(req, limit);
  if (tooLarge) return fail("O arquivo excede o limite de " + Math.round(limit / MB) + " MB.", 413, {code: "arquivo_grande", max_bytes: limit});
  if (!bytes.length) return fail("O arquivo está vazio.", 400, {code: "arquivo_vazio"});
- const problem = format.origem === "PDF" ? inspectPdf(bytes) : inspectDocx(bytes);
- if (problem) return fail(problem, 422, {code: "conteudo_invalido"});
+ let avisos = [];
+ if (format.origem === "PDF") {
+  const check = inspectPdfSafe(bytes);
+  if (!check.ok) return fail(check.message, 422, {code: "conteudo_invalido", motivo: check.code});
+  if (check.metadados.length) avisos = ["O PDF traz Content Credentials (C2PA), um registro de origem do arquivo. Ele foi verificado e é mantido apenas como metadado, sem ser aberto nem executado."];
+ } else {
+  const problem = inspectDocx(bytes);
+  if (problem) return fail(problem, 422, {code: "conteudo_invalido"});
+ }
  const church = actor.igreja_id, sha = hex(await crypto.subtle.digest("SHA-256", bytes));
  const key = idempotencyKey(req);
  if (key) {
@@ -230,7 +233,7 @@ async function createFromFile(env, actor, req) {
    if (!doc) throw e;
   }
  }
- return created(env, actor, await insertImport(env, actor, {origem: format.origem, nome, documentoId: doc.id, key, detalhes: {tamanho_bytes: bytes.length, sha256: sha}}));
+ return created(env, actor, await insertImport(env, actor, {origem: format.origem, nome, documentoId: doc.id, key, detalhes: {tamanho_bytes: bytes.length, sha256: sha, ...(avisos.length ? {metadados: ["C2PA"]} : {})}}), avisos);
 }
 
 // ---------- Rascunho, cancelamento e original ----------

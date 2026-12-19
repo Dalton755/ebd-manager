@@ -130,6 +130,16 @@ try {
   check("outra igreja não baixa o original", (await fetch(target + I + "/" + upBody.importacao?.id + "/original", {headers: {Cookie: "__Host-ebd_session=" + tokens.adminB}})).status === 404);
   await call("prof", "POST", I + "/" + upBody.importacao?.id + "/cancelar", {});
  }
+ // Missão 03.1: Content Credentials aceitas; anexo executável recusado
+ const sendPdf = (name) => fetch(target + I, {method: "POST", headers: {Cookie: "__Host-ebd_session=" + tokens.prof, Origin: origin, "Content-Type": "application/pdf", "X-File-Name": name}, body: readFileSync(new URL("../tests/fixtures/importacao/" + name, import.meta.url))});
+ const c2pa = await sendPdf("prova-content-credentials.pdf");
+ const c2paBody = await c2pa.json().catch(() => ({}));
+ if (c2pa.status !== 503) {
+  check("PDF com Content Credentials é aceito", c2pa.status === 201 && /Content Credentials/.test(c2paBody.avisos?.[0] ?? ""), "HTTP " + c2pa.status + " " + (c2paBody.error ?? ""));
+  if (c2paBody.importacao?.id) await call("prof", "POST", I + "/" + c2paBody.importacao.id + "/cancelar", {});
+  const exe = await sendPdf("malicioso-anexo-exe.pdf");
+  check("PDF com anexo executável é recusado", exe.status === 422 && (await exe.json().catch(() => ({}))).motivo === "pdf_anexo_executavel", "HTTP " + exe.status);
+ }
  const fake = await fetch(target + I, {method: "POST", headers: {Cookie: "__Host-ebd_session=" + tokens.prof, Origin: origin, "Content-Type": "application/pdf", "X-File-Name": "falso.pdf"}, body: "<html><script>alert(1)</script></html>"});
  check("arquivo falso é recusado", [415, 422, 503].includes(fake.status), "HTTP " + fake.status);
 
