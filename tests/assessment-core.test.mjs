@@ -4,9 +4,9 @@ import {capabilities, menuFor, validateSettings, validateClassIds, canEdit, stud
 
 test("menu e capacidades por perfil", () => {
  const keys = perfil => menuFor(perfil).map(i => i.chave);
- assert.deepEqual(keys("ADMIN"), ["nova","importar","banco","disponiveis","andamento","correcoes","resultados","ranking","historico"]);
+ assert.deepEqual(keys("ADMIN"), ["nova","importar","banco","disponiveis","calendario","andamento","correcoes","resultados","ranking","historico"]);
  assert.deepEqual(keys("PROFESSOR"), keys("ADMIN"));
- assert.deepEqual(keys("ALUNO"), ["disponiveis","andamento","resultados","historico"]);
+ assert.deepEqual(keys("ALUNO"), ["disponiveis","calendario","andamento","resultados","historico"]);
  assert.deepEqual(keys("PASTOR"), []);
  assert.equal(capabilities("ALUNO").criar, false);
  assert.equal(capabilities("ALUNO").responder, true);

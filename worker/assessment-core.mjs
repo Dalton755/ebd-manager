@@ -24,7 +24,9 @@ export const MENU = [
  {chave: "importar", titulo: "Importar documento", missao: 3, perfis: MANAGER_ROLES},
  {chave: "banco", titulo: "Banco de questões", missao: 2, perfis: MANAGER_ROLES},
  {chave: "disponiveis", titulo: "Avaliações disponíveis", missao: 1, perfis: [...MANAGER_ROLES, "ALUNO"]},
- {chave: "andamento", titulo: "Avaliações em andamento", missao: 4, perfis: [...MANAGER_ROLES, "ALUNO"]},
+ {chave: "calendario", titulo: "Calendário de avaliações", missao: 4, perfis: [...MANAGER_ROLES, "ALUNO"]},
+ // Acompanhamento de tentativas em andamento depende do ambiente de resolução (Missão 05).
+ {chave: "andamento", titulo: "Avaliações em andamento", missao: 5, perfis: [...MANAGER_ROLES, "ALUNO"]},
  {chave: "correcoes", titulo: "Correções pendentes", missao: 6, perfis: MANAGER_ROLES},
  {chave: "resultados", titulo: "Resultados", missao: 7, perfis: [...MANAGER_ROLES, "ALUNO"]},
  {chave: "ranking", titulo: "Ranking", missao: 7, perfis: MANAGER_ROLES},

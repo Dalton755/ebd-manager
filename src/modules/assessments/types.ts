@@ -2,7 +2,13 @@ export type AssessmentStatus = "RASCUNHO" | "AGENDADA" | "LIBERADA" | "ENCERRADA
 export type ReleaseMode = "MANUAL" | "AGENDADA";
 export type ResultMode = "IMEDIATA" | "APOS_ENCERRAMENTO" | "MANUAL";
 
-export type MenuKey = "nova" | "importar" | "banco" | "disponiveis" | "andamento" | "correcoes" | "resultados" | "ranking" | "historico";
+export type MenuKey = "nova" | "importar" | "banco" | "disponiveis" | "calendario" | "andamento" | "correcoes" | "resultados" | "ranking" | "historico";
+
+// Missão 04: situação exibida (DISPONIVEL = status LIBERADA no banco; CANCELADA = ENCERRADA com cancelada_em).
+export type Situation = "RASCUNHO" | "AGENDADA" | "DISPONIVEL" | "ENCERRADA" | "CANCELADA" | "ARQUIVADA";
+export type AudienceMode = "TODAS" | "CLASSES" | "ALUNOS";
+export type AssessmentAction = "editar" | "publicar" | "duplicar" | "arquivar" | "reagendar" | "liberar" | "cancelar_agendamento" | "cancelar" | "encerrar" | "historico";
+export type Person = { id: string; nome: string; classe_id: string | null; classe_nome?: string };
 
 export type MenuItem = { chave: MenuKey; titulo: string; missao: number };
 
@@ -32,6 +38,8 @@ export type AssessmentScope = {
   classes: Option[];
   congregacoes: Option[];
   trimestres: Trimester[];
+  fuso_horario: string;
+  agora: string;
 };
 
 export type AssessmentSettings = {
@@ -52,6 +60,14 @@ export type AssessmentSettings = {
   embaralhar_alternativas: boolean;
   exibicao_resultado: ResultMode;
   permite_biblia: boolean;
+  publico_modo: AudienceMode;
+  permite_voltar: boolean;
+  permite_revisar: boolean;
+  exigir_todas: boolean;
+  exibir_nota: boolean;
+  exibir_respostas: boolean;
+  exibir_comentarios: boolean;
+  exibir_ranking: boolean;
 };
 
 export type Assessment = AssessmentSettings & {
@@ -67,7 +83,36 @@ export type Assessment = AssessmentSettings & {
   criador_nome: string | null;
   created_at: string;
   updated_at: string;
+  situacao: Situation;
+  acoes: AssessmentAction[];
+  alunos?: Person[];
+  exclusoes?: Person[];
+  alunos_elegiveis?: number;
+  fuso_horario?: string;
+  tentativas_em_andamento?: number;
+  versao_publicada?: { id: string; numero: number; hash: string; created_at: string } | null;
+  liberada_em: string | null;
+  encerrada_em: string | null;
+  publicada_em: string | null;
+  cancelada_em: string | null;
+  motivo_cancelamento: string | null;
+  encerramento_modo: "AUTOMATICO" | "MANUAL" | null;
 };
+
+export type PublicationIssue = { codigo: string; secao: "permissao" | "situacao" | "questoes" | "regras" | "publico" | "disponibilidade" | "divulgacao"; mensagem: string; orientacao: string };
+export type PublicationCheck = {
+  pode_publicar: boolean;
+  pendencias: PublicationIssue[];
+  versao: number;
+  verificado_em: string;
+  resumo: {
+    titulo: string; total_questoes: number; pontuacao_maxima: number; pontuacao_distribuida: number; nota_minima: number; classes: Option[];
+    publico_modo: AudienceMode; alunos_selecionados: number; alunos_excluidos: number; alunos_elegiveis: number; modo: "IMEDIATA" | "AGENDADA";
+    libera_em: string | null; encerra_em: string | null; duracao_minutos: number | null; tentativas_max: number; permite_biblia: boolean;
+    exibicao_resultado: ResultMode; fuso_horario: string;
+  };
+};
+export type PublishedVersion = { id: string; numero: number; total_questoes: number; pontuacao_total: number; hash: string; created_at: string; publicada_por_nome: string | null; vigente: boolean };
 
 export type StudentAssessment = {
   id: string;
@@ -85,6 +130,12 @@ export type StudentAssessment = {
   professor: string | null;
   total_questoes: number;
   tentativas_usadas: number;
+  situacao: Situation;
+  classe: string | null;
+  fuso_horario?: string;
+  permite_voltar: boolean;
+  permite_revisar: boolean;
+  exigir_todas: boolean;
 };
 
 export type AssessmentEvent = {

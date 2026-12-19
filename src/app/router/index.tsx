@@ -60,6 +60,7 @@ import { JoinClassPage } from "@/modules/class-access/pages/JoinClassPage";
 import { AssessmentsHomePage } from "@/modules/assessments/pages/AssessmentsHomePage";
 import { AssessmentListPage } from "@/modules/assessments/pages/AssessmentListPage";
 import { AssessmentFormPage } from "@/modules/assessments/pages/AssessmentFormPage";
+import { AssessmentPublishPage } from "@/modules/assessments/pages/AssessmentPublishPage";
 import { AssessmentDetailPage } from "@/modules/assessments/pages/AssessmentDetailPage";
 import { QuestionBankPage } from "@/modules/assessments/pages/QuestionBankPage";
 import { QuestionEditorPage } from "@/modules/assessments/pages/QuestionEditorPage";
@@ -663,6 +664,10 @@ export const router = createBrowserRouter([
             {
                 path: "avaliacoes/:id/editar",
                 element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><AssessmentFormPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/:id/publicar",
+                element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><AssessmentPublishPage /></PermissionRoute>,
             },
             {
                 path: "avaliacoes/:id",

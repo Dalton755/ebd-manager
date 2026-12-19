@@ -150,7 +150,8 @@ async function list(env, actor, scope, url) {
   const used = ids.length ? (await env.DB.prepare("SELECT avaliacao_id,COUNT(*) AS total FROM avaliacao_tentativas WHERE igreja_id=? AND pessoa_id=? AND status<>'ANULADA' AND avaliacao_id IN (" + ids.map(() => "?").join(",") + ") GROUP BY avaliacao_id").bind(church, actor.id, ...ids).all()).results : [];
   const usedMap = new Map(used.map(r => [r.avaliacao_id, Number(r.total)]));
   const own = await env.DB.prepare("SELECT nome FROM classes WHERE id=? AND igreja_id=?").bind(actor.classe_id, church).first();
-  return reply({items: rows.map(r => studentView(r, {total_questoes: counts.get(r.id) ?? 0, tentativas_usadas: usedMap.get(r.id) ?? 0, situacao: situacao(r, now), classe: own?.nome ?? null}))});
+  const fuso = await churchTimeZone(env, church);
+  return reply({items: rows.map(r => studentView(r, {total_questoes: counts.get(r.id) ?? 0, tentativas_usadas: usedMap.get(r.id) ?? 0, situacao: situacao(r, now), classe: own?.nome ?? null, fuso_horario: fuso}))});
  }
  return reply({items: rows.map(r => {
   const classes = classMap.get(r.id) ?? [];
@@ -212,7 +213,7 @@ async function detail(env, actor, scope, id, status = 200) {
  if (actor.perfil === "ALUNO") {
   const used = await env.DB.prepare("SELECT COUNT(*) AS total FROM avaliacao_tentativas WHERE igreja_id=? AND avaliacao_id=? AND pessoa_id=? AND status<>'ANULADA'").bind(church, id, actor.id).first();
   const own = await env.DB.prepare("SELECT nome FROM classes WHERE id=? AND igreja_id=?").bind(actor.classe_id, church).first();
-  return reply(studentView(found.row, {total_questoes: total, tentativas_usadas: Number(used?.total ?? 0), situacao: sit, classe: own?.nome ?? null}), status);
+  return reply(studentView(found.row, {total_questoes: total, tentativas_usadas: Number(used?.total ?? 0), situacao: sit, classe: own?.nome ?? null, fuso_horario: await churchTimeZone(env, church)}), status);
  }
  const podeEditar = canEdit(actor, found.row, found.ids, scope ?? new Set());
  const [participantes, elegiveis, fuso, abertas, versao] = await Promise.all([

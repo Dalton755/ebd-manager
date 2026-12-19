@@ -1,23 +1,27 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import {
-  Archive, ArrowLeft, BookOpen, CalendarClock, Clock, Edit3, History, ListChecks, Loader2, PlayCircle, RefreshCcw, ShieldCheck, Shuffle, Target, Trophy, User,
+  ArrowLeft, BookOpen, CalendarClock, Clock, Eye, Fingerprint, History, ListChecks, PlayCircle, RefreshCcw, Send, ShieldCheck, Shuffle, Target, Trophy, User, Users,
 } from "lucide-react";
-import { toast } from "sonner";
-import { ConfirmDialog } from "@/shared/components/ui/ConfirmDialog";
 import { AssessmentService } from "../services/AssessmentService";
 import type { Assessment, AssessmentEvent, StudentAssessment } from "../types";
-import { ErrorBlock, LoadingBlock, StatusBadge } from "../components/shared";
-import { formatDateTime, formatDuration, formatScore } from "../format";
+import { ErrorBlock, LoadingBlock, SituationBadge } from "../components/shared";
+import { formatDuration, formatScore } from "../format";
 import { QuestionsSection } from "../components/QuestionsSection";
+import { AssessmentActions } from "../components/lifecycle";
+import { DEFAULT_TIME_ZONE, formatInZone, zoneLabel } from "../timezone";
 
 const EVENT_LABEL: Record<string, string> = {
   CRIADA: "Avaliação criada", ATUALIZADA: "Configurações alteradas", ARQUIVADA: "Avaliação arquivada",
   QUESTAO_CRIADA: "Questão adicionada", QUESTAO_ATUALIZADA: "Questão editada", QUESTAO_DUPLICADA: "Questão duplicada",
   QUESTAO_EXCLUIDA: "Questão excluída", QUESTOES_REORDENADAS: "Questões reordenadas", QUESTOES_IMPORTADAS: "Questões importadas do banco",
   QUESTAO_ENVIADA_BANCO: "Questão enviada ao banco", PONTUACAO_DISTRIBUICAO: "Distribuição de pontos alterada",
+  PUBLICADA_IMEDIATA: "Publicada com liberação imediata", PUBLICADA_AGENDADA: "Publicada com liberação agendada", REAGENDADA: "Reagendada",
+  ENCERRAMENTO_REAGENDADO: "Encerramento alterado", LIBERADA_MANUALMENTE: "Liberada manualmente", LIBERADA_AUTOMATICAMENTE: "Liberada no horário agendado",
+  AGENDAMENTO_CANCELADO: "Agendamento cancelado (voltou a rascunho)", ENCERRADA_MANUALMENTE: "Encerrada manualmente", ENCERRADA_AUTOMATICAMENTE: "Encerrada no horário previsto",
+  CANCELADA: "Avaliação cancelada", DUPLICADA: "Criada como cópia", DUPLICADA_PARA: "Duplicada", IMPORTACAO_CONCLUIDA: "Questões importadas de documento",
 };
-const RESULT_LABEL = { IMEDIATA: "Imediatamente após o envio", APOS_ENCERRAMENTO: "Após o encerramento", MANUAL: "Quando o responsável publicar" };
+const RESULT_LABEL = { IMEDIATA: "Imediatamente após a correção", APOS_ENCERRAMENTO: "Após o encerramento", MANUAL: "Quando o professor liberar" };
 
 export function AssessmentDetailPage() {
   const { id = "" } = useParams();
@@ -57,78 +61,75 @@ function Stat({ icon: Icon, label, value }: { icon: typeof Clock; label: string;
 
 function ManagerView({ data, reload }: { data: Assessment; reload: () => void }) {
   const [events, setEvents] = useState<AssessmentEvent[] | null>(null);
-  const [confirm, setConfirm] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [eventsRevision, setEventsRevision] = useState(0);
   const { hash } = useLocation();
   const questionsChanged = useCallback(() => { reload(); setEventsRevision(r => r + 1); }, [reload]);
-  const editable = data.pode_editar && (data.status === "RASCUNHO" || data.status === "AGENDADA");
+  const tz = data.fuso_horario ?? DEFAULT_TIME_ZONE;
+  const fmt = (iso: string | null) => formatInZone(iso, tz);
 
   useEffect(() => { AssessmentService.events(data.id).then(setEvents).catch(() => setEvents([])); }, [data.id, data.versao, eventsRevision]);
-  useEffect(() => { if (hash === "#questoes") document.getElementById("questoes")?.scrollIntoView(); }, [hash]);
+  useEffect(() => { if (hash) document.getElementById(hash.slice(1))?.scrollIntoView(); }, [hash, events]);
 
-  async function archive() {
-    setBusy(true);
-    try {
-      await AssessmentService.archive(data.id, data.versao);
-      toast.success("Avaliação arquivada.");
-      reload();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Não foi possível arquivar.");
-    } finally {
-      setBusy(false);
-      setConfirm(false);
-    }
-  }
+  const timeline: Array<[string, string]> = [];
+  if (data.situacao === "RASCUNHO") timeline.push(["Liberação", data.modo_liberacao === "AGENDADA" ? "Agendada para " + fmt(data.libera_em) : "Ao publicar"]);
+  else timeline.push(["Liberação", data.liberada_em ? fmt(data.liberada_em) : "Agendada para " + fmt(data.libera_em)]);
+  timeline.push(["Encerramento", data.encerrada_em ? fmt(data.encerrada_em) + (data.encerramento_modo === "MANUAL" ? " (manual)" : "") : data.encerra_em ? fmt(data.encerra_em) : "Manual"]);
+  if (data.cancelada_em) timeline.push(["Cancelada", fmt(data.cancelada_em) + (data.motivo_cancelamento ? " · " + data.motivo_cancelamento : "")]);
 
   return (
     <div className="space-y-4 sm:space-y-6">
       <Back />
       <header className="rounded-2xl border border-slate-200/80 bg-gradient-to-br from-white to-blue-50/60 p-4 shadow-sm sm:p-6">
-        <div className="flex flex-wrap items-center gap-2"><StatusBadge status={data.status} /><span className="text-xs text-slate-500">Versão {data.versao}</span></div>
+        <div className="flex flex-wrap items-center gap-2"><SituationBadge situation={data.situacao} /><span className="text-xs text-slate-500">Versão {data.versao}</span></div>
         <h1 className="mt-2 text-xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">{data.titulo}</h1>
         {data.descricao && <p className="mt-2 whitespace-pre-line text-sm leading-6 text-slate-600">{data.descricao}</p>}
-        <p className="mt-3 text-sm text-slate-500">Classes: <span className="font-semibold text-slate-700">{data.classes.map(c => c.nome).join(", ") || "—"}</span></p>
-        <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-          {editable && (
-            <Link to={"/avaliacoes/" + data.id + "/editar"} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700">
-              <Edit3 size={18} aria-hidden /> Editar configurações
-            </Link>
-          )}
-          {data.pode_editar && data.status !== "ARQUIVADA" && data.status !== "LIBERADA" && (
-            <button onClick={() => setConfirm(true)} disabled={busy} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-white px-5 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-60">
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Archive size={18} aria-hidden />} Arquivar
-            </button>
-          )}
+        <dl className="mt-3 grid gap-1.5 text-sm text-slate-500 sm:grid-cols-2">
+          {timeline.map(([k, v]) => <div key={k}><dt className="inline">{k}: </dt><dd className="inline font-semibold text-slate-700">{v}</dd></div>)}
+        </dl>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <AssessmentActions data={data} onDone={questionsChanged} compact />
           <button onClick={reload} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold text-slate-600 hover:bg-white">
             <RefreshCcw size={16} aria-hidden /> Atualizar
           </button>
         </div>
         {!data.pode_editar && <p className="mt-3 text-xs text-slate-500">Somente leitura: esta avaliação inclui classes fora da sua responsabilidade ou foi criada por outra pessoa.</p>}
+        {data.pode_editar && data.situacao === "RASCUNHO" && <p className="mt-3 text-xs text-slate-500">Quando estiver pronta, use <strong>Publicar</strong>: as pendências são conferidas e você confirma o resumo antes de liberar.</p>}
       </header>
 
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-4">
         <Stat icon={ListChecks} label="Questões" value={data.total_questoes} />
-        <Stat icon={Clock} label="Duração" value={formatDuration(data.duracao_minutos)} />
+        <Stat icon={Users} label="Alunos elegíveis" value={data.alunos_elegiveis ?? "—"} />
         <Stat icon={Target} label="Nota mínima" value={formatScore(data.nota_minima) + " / " + formatScore(data.pontuacao_maxima)} />
-        <Stat icon={RefreshCcw} label="Tentativas" value={data.tentativas_max} />
+        <Stat icon={Clock} label="Duração" value={formatDuration(data.duracao_minutos)} />
       </div>
+
+      {data.versao_publicada && (
+        <section className="flex gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 text-sm text-emerald-900">
+          <Fingerprint className="h-5 w-5 shrink-0" aria-hidden />
+          <p>Versão publicada nº {data.versao_publicada.numero}, congelada em {fmt(data.versao_publicada.created_at)}. Código de integridade <code className="rounded bg-white/70 px-1 text-xs">{data.versao_publicada.hash.slice(0, 12)}</code>. Alterações no banco de questões não afetam esta avaliação.</p>
+        </section>
+      )}
 
       <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-6">
         <h2 className="mb-3 text-base font-bold text-slate-900">Configurações</h2>
         <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-          <Item icon={CalendarClock} label="Liberação" value={data.modo_liberacao === "AGENDADA" ? "Agendada para " + formatDateTime(data.libera_em) : "Manual" + (data.libera_em ? " (a partir de " + formatDateTime(data.libera_em) + ")" : "")} />
-          <Item icon={CalendarClock} label="Encerramento" value={formatDateTime(data.encerra_em)} />
-          <Item icon={Trophy} label="Resultado" value={RESULT_LABEL[data.exibicao_resultado]} />
-          <Item icon={Shuffle} label="Embaralhamento" value={[data.embaralhar_questoes && "perguntas", data.embaralhar_alternativas && "alternativas"].filter(Boolean).join(" e ") || "Desativado"} />
-          <Item icon={BookOpen} label="Leitor bíblico" value={data.permite_biblia ? "Permitido durante a avaliação" : "Bloqueado no aplicativo"} />
-          <Item icon={User} label="Criada por" value={(data.criador_nome ?? "—") + " em " + formatDateTime(data.created_at)} />
+          <Item icon={Users} label={data.publico_modo === "ALUNOS" ? "Alunos selecionados" : data.publico_modo === "TODAS" ? "Todas as classes autorizadas" : "Classes"}
+            value={data.publico_modo === "ALUNOS" ? (data.alunos ?? []).map(p => p.nome).join(", ") || "—" : data.classes.map(c => c.nome).join(", ") || "—"} />
+          {(data.exclusoes?.length ?? 0) > 0 && <Item icon={Users} label="Excluídos" value={(data.exclusoes ?? []).map(p => p.nome).join(", ")} />}
+          <Item icon={RefreshCcw} label="Tentativas" value={data.tentativas_max} />
+          <Item icon={Shuffle} label="Navegação" value={[data.embaralhar_questoes && "questões embaralhadas", data.embaralhar_alternativas && "alternativas embaralhadas", data.permite_voltar ? "pode voltar" : "sem voltar", data.permite_revisar && "revisão antes de finalizar", data.exigir_todas && "todas obrigatórias"].filter(Boolean).join(", ")} />
+          <Item icon={BookOpen} label="Consulta bíblica" value={data.permite_biblia ? "Permitida durante a avaliação" : "Bloqueada no aplicativo"} />
+          <Item icon={Trophy} label="Divulgação" value={RESULT_LABEL[data.exibicao_resultado]} />
+          <Item icon={Eye} label="O aluno verá" value={[data.exibir_nota && "nota", data.exibir_respostas && "respostas corretas", data.exibir_comentarios && "comentários", data.exibir_ranking && "ranking"].filter(Boolean).join(", ") || "Nada além da conclusão"} />
+          <Item icon={CalendarClock} label="Fuso horário" value={zoneLabel(tz)} />
+          <Item icon={User} label="Criada por" value={(data.criador_nome ?? "—") + " em " + fmt(data.created_at)} />
+          {data.publicada_em && <Item icon={Send} label="Publicada em" value={fmt(data.publicada_em)} />}
         </dl>
       </section>
 
       <QuestionsSection assessmentId={data.id} onChanged={questionsChanged} />
 
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-6">
+      <section id="historico" className="scroll-mt-20 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-6">
         <h2 className="mb-3 flex items-center gap-2 text-base font-bold text-slate-900"><History size={18} className="text-blue-600" aria-hidden /> Histórico de alterações</h2>
         {!events ? <p className="text-sm text-slate-500">Carregando...</p> : events.length === 0 ? <p className="text-sm text-slate-500">Sem registros.</p> : (
           <ol className="space-y-3">
@@ -137,25 +138,17 @@ function ManagerView({ data, reload }: { data: Assessment; reload: () => void })
                 <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-blue-500" aria-hidden />
                 <span>
                   <span className="font-semibold text-slate-800">{EVENT_LABEL[e.tipo] ?? e.tipo}</span>
-                  <span className="text-slate-500"> · {e.pessoa_nome ?? "—"} · {formatDateTime(e.created_at)}</span>
+                  <span className="text-slate-500"> · {e.pessoa_nome ?? (e.tipo.endsWith("AUTOMATICAMENTE") ? "Sistema" : "—")} · {fmt(e.created_at)}</span>
                   {Array.isArray(e.detalhes.campos) && e.tipo === "ATUALIZADA" && e.detalhes.campos.length > 0 && (
                     <span className="block text-xs text-slate-500">Campos: {(e.detalhes.campos as string[]).join(", ")}</span>
                   )}
+                  {typeof e.detalhes.motivo === "string" && <span className="block text-xs text-slate-500">Motivo: {e.detalhes.motivo}</span>}
                 </span>
               </li>
             ))}
           </ol>
         )}
       </section>
-
-      <ConfirmDialog
-        open={confirm}
-        title="Arquivar avaliação?"
-        description="Ela sairá das listas ativas, mas nenhum dado será apagado. Você poderá consultá-la no histórico."
-        confirmText="Arquivar"
-        onConfirm={archive}
-        onCancel={() => setConfirm(false)}
-      />
     </div>
   );
 }
@@ -172,13 +165,15 @@ function Item({ icon: Icon, label, value }: { icon: typeof Clock; label: string;
 // Tela de apresentação antes de iniciar (seção 8). A realização em si chega na etapa do ambiente do aluno.
 function StudentView({ data }: { data: StudentAssessment }) {
   const remaining = Math.max(0, data.tentativas_max - data.tentativas_usadas);
+  const upcoming = data.situacao === "AGENDADA";
+  const tz = data.fuso_horario ?? DEFAULT_TIME_ZONE;
   return (
     <div className="mx-auto max-w-2xl space-y-4 sm:space-y-6">
       <Back />
       <header className="rounded-2xl border border-slate-200/80 bg-gradient-to-br from-blue-600 to-indigo-700 p-5 text-white shadow-md sm:p-7">
-        <StatusBadge status={data.status} />
+        <span className="rounded-full bg-white/95 px-0.5 py-0.5"><SituationBadge situation={data.situacao} /></span>
         <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">{data.titulo}</h1>
-        {data.professor && <p className="mt-1 text-sm text-blue-100">Professor(a) responsável: {data.professor}</p>}
+        {data.professor && <p className="mt-1 text-sm text-blue-100">Professor(a) responsável: {data.professor}{data.classe ? " · " + data.classe : ""}</p>}
       </header>
       <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
         <Stat icon={ListChecks} label="Questões" value={data.total_questoes} />
@@ -186,7 +181,8 @@ function StudentView({ data }: { data: StudentAssessment }) {
         <Stat icon={Trophy} label="Pontuação máxima" value={formatScore(data.pontuacao_maxima)} />
         <Stat icon={RefreshCcw} label="Tentativas disponíveis" value={remaining + " de " + data.tentativas_max} />
       </div>
-      {data.encerra_em && <p className="flex items-center gap-2 text-sm text-slate-600"><CalendarClock size={16} aria-hidden /> Disponível até {formatDateTime(data.encerra_em)}</p>}
+      {upcoming && <p className="flex items-center gap-2 rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-800"><CalendarClock size={16} aria-hidden /> Disponível a partir de {formatInZone(data.libera_em, tz)}</p>}
+      {data.encerra_em && <p className="flex items-center gap-2 text-sm text-slate-600"><CalendarClock size={16} aria-hidden /> {data.situacao === "ENCERRADA" ? "Encerrada em " : "Disponível até "}{formatInZone(data.encerra_em, tz)}</p>}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-6">
         <h2 className="mb-2 text-base font-bold text-slate-900">Instruções</h2>
         <p className="whitespace-pre-line text-sm leading-6 text-slate-700">{data.instrucoes || "Leia cada questão com atenção. O tempo começa a contar quando você iniciar e continua mesmo se o aplicativo for fechado."}</p>
@@ -196,7 +192,7 @@ function StudentView({ data }: { data: StudentAssessment }) {
         <button disabled className="mx-auto flex h-12 w-full max-w-2xl items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 text-base font-semibold text-white opacity-60">
           <PlayCircle size={20} aria-hidden /> Iniciar avaliação
         </button>
-        <p className="mt-1.5 text-center text-xs text-slate-500">A realização das avaliações pelo aplicativo será ativada em breve.</p>
+        <p className="mt-1.5 text-center text-xs text-slate-500">{upcoming ? "Esta avaliação ainda não foi liberada." : "A realização das avaliações pelo aplicativo será ativada na próxima etapa."}</p>
       </div>
     </div>
   );

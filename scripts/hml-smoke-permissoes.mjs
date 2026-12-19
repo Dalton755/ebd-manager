@@ -68,7 +68,7 @@ try {
  check("admin vê as 2 classes da igreja", scope.admin.classes?.length === 2);
  check("superintendente vê as 2 classes da igreja", scope.super.classes?.length === 2);
  check("professor vê apenas a própria classe", JSON.stringify(scope.prof.classes?.map(c => c.id)) === JSON.stringify([ADULTOS]));
- check("aluno recebe menu restrito e não pode criar", scope.aluno.capacidades?.criar === false && scope.aluno.menu?.length === 4);
+ check("aluno recebe menu restrito e não pode criar", scope.aluno.capacidades?.criar === false && scope.aluno.menu?.length === 5);
  check("admin de outra igreja não vê classes da igreja A", (scope.adminB.classes ?? []).every(c => c.id !== ADULTOS && c.id !== JOVENS));
 
  const key = "smoke" + randomBytes(8).toString("hex");
@@ -105,6 +105,29 @@ try {
  await call("prof", "POST", "/api/avaliacoes/banco/" + bank.body.id + "/arquivar", {versao: 1, arquivar: true});
  const arch = await call("admin", "POST", "/api/avaliacoes/" + id + "/arquivar", {versao: 2});
  check("administrador arquiva sem apagar", arch.status === 200 && arch.body.status === "ARQUIVADA");
+ // Missão 04: publicação, horário do servidor, público e proteção do gabarito
+ const later = min => new Date(Date.now() + min * 60000).toISOString();
+ const pub = await call("prof", "POST", "/api/avaliacoes", {...input, titulo: "Publicação automática (teste)", encerra_em: later(120)}, {"Idempotency-Key": "smoke-m04-" + Date.now()});
+ const P = "/api/avaliacoes/" + pub.body.id;
+ const blocked = await call("prof", "POST", P + "/publicar", {versao: pub.body.versao, confirmacao: true});
+ check("publicação sem questões é bloqueada com pendência orientada", blocked.status === 422 && blocked.body.pendencias?.[0]?.codigo === "sem_questoes" && !!blocked.body.pendencias?.[0]?.orientacao, "HTTP " + blocked.status);
+ await call("prof", "POST", P + "/questoes", mc);
+ const chk = await call("prof", "GET", P + "/publicacao");
+ check("resumo da publicação sem pendências", chk.status === 200 && chk.body.pode_publicar === true && chk.body.resumo?.alunos_elegiveis >= 1, "HTTP " + chk.status + " " + JSON.stringify(chk.body.pendencias ?? []));
+ check("admin de outra igreja não publica", (await call("adminB", "POST", P + "/publicar", {versao: chk.body.versao, confirmacao: true})).status === 404);
+ check("publicação exige confirmação explícita", (await call("prof", "POST", P + "/publicar", {versao: chk.body.versao})).status === 400);
+ const done = await call("prof", "POST", P + "/publicar", {versao: chk.body.versao, confirmacao: true});
+ check("professor publica com liberação imediata", done.status === 200 && done.body.situacao === "DISPONIVEL" && /^[0-9a-f]{64}$/.test(done.body.hash ?? ""), "HTTP " + done.status);
+ const seen = await call("aluno", "GET", "/api/avaliacoes");
+ check("aluno da classe vê a avaliação disponível, sem gabarito", seen.status === 200 && seen.body.items?.some(i => i.id === pub.body.id && i.situacao === "DISPONIVEL") && !/Noé|"correta"/.test(JSON.stringify(seen.body)));
+ check("aluno de outra classe não vê", (await call("aluno2", "GET", P)).status === 404);
+ check("aluno não acessa versões nem publicação", (await call("aluno", "GET", P + "/versoes")).status === 403 && (await call("aluno", "GET", P + "/publicacao")).status === 403);
+ const live = await call("prof", "GET", P);
+ check("publicada fica congelada", (await call("prof", "PATCH", P, {versao: live.body.versao, titulo: "Alterada depois"})).status === 409 && (await call("prof", "POST", P + "/questoes", mc)).status === 409);
+ const closed = await call("prof", "POST", P + "/encerrar", {versao: live.body.versao, confirmacao: true});
+ const after = await call("prof", "GET", P);
+ check("encerramento manual registrado", closed.status === 200 && after.body.situacao === "ENCERRADA" && after.body.encerramento_modo === "MANUAL", "HTTP " + closed.status);
+ await call("prof", "POST", P + "/arquivar", {versao: after.body.versao});
  check("sem sessão a API responde 401", (await fetch(target + "/api/avaliacoes")).status === 401);
  check("origem estranha é recusada", (await call("admin", "POST", "/api/avaliacoes", input, {Origin: "https://malicioso.example"})).status === 403);
 

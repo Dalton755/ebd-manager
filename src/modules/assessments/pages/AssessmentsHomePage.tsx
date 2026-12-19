@@ -1,29 +1,30 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  Award, BarChart3, ChevronRight, ClipboardList, FilePlus2, FileUp, History, Library, ListChecks, PenLine, PlayCircle, Trophy,
+  Award, BarChart3, CalendarDays, ChevronRight, ClipboardList, FilePlus2, FileUp, History, Library, ListChecks, PenLine, PlayCircle, Trophy,
   type LucideIcon,
 } from "lucide-react";
 import { PageHeader } from "@/shared/components/ui/PageHeader";
 import { AssessmentService } from "../services/AssessmentService";
 import type { Assessment, MenuKey, StudentAssessment } from "../types";
-import { ErrorBlock, LoadingBlock, StatusBadge } from "../components/shared";
-import { formatDateTime } from "../format";
+import { ErrorBlock, LoadingBlock, SituationBadge } from "../components/shared";
+import { formatInZone } from "../timezone";
 import { useAssessmentScope } from "../useAssessmentScope";
 
 // Missões já entregues: os demais itens aparecem identificados como "Em breve".
-export const DELIVERED_MISSION = 3;
+export const DELIVERED_MISSION = 4;
 
-const CARDS: Record<MenuKey, { icon: LucideIcon; to: string; staff: string; student?: string; tone: string }> = {
+const CARDS: Record<MenuKey, { icon: LucideIcon; to: string; staff: string; student?: string; tone: string; staffTitle?: string }> = {
   nova: { icon: FilePlus2, to: "/avaliacoes/nova", staff: "Crie uma avaliação e defina classes, prazos e regras.", tone: "from-blue-600 to-indigo-600 text-white" },
   importar: { icon: FileUp, to: "/avaliacoes/importar", staff: "Transforme PDF, DOCX ou Google Docs em questões revisáveis.", tone: "bg-sky-50 text-sky-700" },
   banco: { icon: Library, to: "/avaliacoes/banco", staff: "Reutilize questões de avaliações anteriores da sua igreja.", tone: "bg-violet-50 text-violet-700" },
-  disponiveis: { icon: ClipboardList, to: "/avaliacoes/lista/disponiveis", staff: "Rascunhos, agendadas e liberadas sob sua responsabilidade.", student: "Avaliações liberadas para a sua classe.", tone: "bg-emerald-50 text-emerald-700" },
+  disponiveis: { icon: ClipboardList, to: "/avaliacoes/lista/disponiveis", staffTitle: "Gerenciar avaliações", staff: "Publique, agende, libere, encerre e consulte o histórico.", student: "Disponíveis, próximas e encerradas.", tone: "bg-emerald-50 text-emerald-700" },
+  calendario: { icon: CalendarDays, to: "/avaliacoes/lista/calendario", staff: "Liberações e encerramentos do mês.", student: "Datas das suas avaliações.", tone: "bg-indigo-50 text-indigo-700" },
   andamento: { icon: PlayCircle, to: "/avaliacoes/lista/andamento", staff: "Acompanhe quem já iniciou e quem concluiu.", student: "Retome uma avaliação iniciada.", tone: "bg-amber-50 text-amber-700" },
   correcoes: { icon: PenLine, to: "/avaliacoes/correcoes", staff: "Respostas discursivas aguardando sua correção.", tone: "bg-rose-50 text-rose-700" },
   resultados: { icon: BarChart3, to: "/avaliacoes/resultados", staff: "Médias, participação e desempenho por questão.", student: "Suas notas, quando liberadas pelo professor.", tone: "bg-cyan-50 text-cyan-700" },
   ranking: { icon: Trophy, to: "/avaliacoes/ranking", staff: "Classificação por avaliação, classe, trimestre e ano.", tone: "bg-yellow-50 text-yellow-700" },
-  historico: { icon: History, to: "/avaliacoes/lista/historico", staff: "Avaliações encerradas e arquivadas.", student: "Avaliações que você já realizou.", tone: "bg-slate-100 text-slate-700" },
+  historico: { icon: History, to: "/avaliacoes/lista/historico", staff: "Avaliações encerradas, canceladas e arquivadas.", student: "Avaliações encerradas.", tone: "bg-slate-100 text-slate-700" },
 };
 
 export function AssessmentsHomePage() {
@@ -37,8 +38,8 @@ export function AssessmentsHomePage() {
   }, [scope]);
 
   const counts = useMemo(() => {
-    const by = (s: string) => items.filter(i => i.status === s).length;
-    return { rascunho: by("RASCUNHO"), agendada: by("AGENDADA"), liberada: by("LIBERADA"), encerrada: by("ENCERRADA") };
+    const by = (s: string) => items.filter(i => i.situacao === s).length;
+    return { rascunho: by("RASCUNHO"), agendada: by("AGENDADA"), liberada: by("DISPONIVEL"), encerrada: by("ENCERRADA") };
   }, [items]);
 
   if (error) return <ErrorBlock message={error} />;
@@ -58,7 +59,7 @@ export function AssessmentsHomePage() {
           {[
             ["Rascunhos", counts.rascunho, "text-slate-700"],
             ["Agendadas", counts.agendada, "text-amber-700"],
-            ["Liberadas", counts.liberada, "text-emerald-700"],
+            ["Disponíveis", counts.liberada, "text-emerald-700"],
             ["Encerradas", counts.encerrada, "text-blue-700"],
           ].map(([label, value, color]) => (
             <div key={label as string} className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm sm:p-4">
@@ -83,7 +84,7 @@ export function AssessmentsHomePage() {
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex flex-wrap items-center gap-2">
-                  <span className={"text-base font-bold " + (primary ? "text-white" : "text-slate-900")}>{item.titulo}</span>
+                  <span className={"text-base font-bold " + (primary ? "text-white" : "text-slate-900")}>{(manager && card.staffTitle) || item.titulo}</span>
                   {!available && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">Em breve</span>}
                 </span>
                 <span className={"mt-0.5 block text-sm leading-5 " + (primary ? "text-blue-50" : "text-slate-500")}>{description}</span>
@@ -130,11 +131,11 @@ export function AssessmentsHomePage() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <p className="truncate font-semibold text-slate-900">{item.titulo}</p>
-                    <StatusBadge status={item.status} />
+                    <SituationBadge situation={item.situacao} />
                   </div>
                   <p className="mt-0.5 truncate text-sm text-slate-500">
                     {"classes" in item ? item.classes.map(c => c.nome).join(", ") : item.professor ?? ""}
-                    {item.encerra_em ? " · encerra " + formatDateTime(item.encerra_em) : ""}
+                    {item.situacao === "AGENDADA" ? " · libera " + formatInZone(item.libera_em, scope.fuso_horario) : item.encerra_em && item.situacao === "DISPONIVEL" ? " · encerra " + formatInZone(item.encerra_em, scope.fuso_horario) : ""}
                   </p>
                 </div>
                 <ChevronRight className="shrink-0 text-slate-400" size={18} aria-hidden />
