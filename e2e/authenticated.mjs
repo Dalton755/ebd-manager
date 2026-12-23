@@ -77,7 +77,7 @@ export async function runAuthenticatedTests({ origin, tokens, check }) {
               await title.waitFor({state: "visible"});
               await title.fill("Avaliacao automatizada E2E");
 
-              await page.getByRole("button", {
+              await page.getByRole("radio", {
                 name: "Todas as classes",
                 exact: true
               }).click();
@@ -111,7 +111,7 @@ export async function runAuthenticatedTests({ origin, tokens, check }) {
 
               await numbers.nth(3).fill("70");
 
-              await page.getByRole("button", {
+              await page.getByRole("radio", {
                 name: "Agendar liberação",
                 exact: true
               }).click();
