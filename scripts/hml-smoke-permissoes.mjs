@@ -51,7 +51,7 @@ async function validateTarget() {
   name: db.name ?? null,
   esperado: DATABASE
  }));
- if (dbId !== DATABASE || db.name !== "ebd-manager-db-preview-v2") {
+ if (dbId !== DATABASE || db.name !== "ebd-manager-db-preview") {
   throw new Error("D1 inesperado: identificador ou nome divergente.");
  }
  const settings = await api("/workers/scripts/" + WORKER + "/settings");
