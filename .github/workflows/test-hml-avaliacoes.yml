@@ -1,0 +1,89 @@
+name: Validar homologação de Avaliações (sem deploy)
+
+on:
+  push:
+    branches: ['test/avaliacoes-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-hml-avaliacoes
+  cancel-in-progress: false
+
+jobs:
+  local:
+    if: startsWith(github.ref, 'refs/heads/test/avaliacoes-')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Testes
+        run: |
+          set -o pipefail
+          mkdir -p reports
+          npm test 2>&1 | tee reports/tests.log
+      - name: Lint do módulo de avaliações
+        run: |
+          set -o pipefail
+          npm exec -- eslint src/modules/assessments 2>&1 | tee reports/lint.log
+      - name: Build
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | tee reports/build.log
+      - name: Guardar resultados
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultados-${{ matrix.os }}
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 14
+
+  remote:
+    if: startsWith(github.ref, 'refs/heads/test/avaliacoes-')
+    needs: local
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 8b569e836f8baded2d05378265c9bc0e
+      WRANGLER_SEND_METRICS: 'false'
+      BIBLE_EXPECTED: 'true'
+      SMOKE_STRICT: '1'
+      ORIGIN: https://ebd-manager-avaliacoes-hml.nethanel-tec.workers.dev
+      CONFIG: wrangler.hml-avaliacoes.generated.jsonc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirmar e testar homologação publicada
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          test -n "$CLOUDFLARE_API_TOKEN"
+          sed "s|__APP_ORIGIN__|$ORIGIN|g" wrangler.hml-avaliacoes.jsonc > "$CONFIG"
+          node scripts/hml-smoke-permissoes.mjs "$ORIGIN" "$CONFIG" 2>&1 | tee reports/smoke.log
+      - name: Guardar resultado remoto
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultados-homologacao
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 14

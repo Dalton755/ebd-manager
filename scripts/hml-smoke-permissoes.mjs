@@ -4,7 +4,9 @@
 // Uso (no workflow): node scripts/hml-smoke-permissoes.mjs <origin> <arquivo wrangler>
 import {execFileSync} from "node:child_process";
 import {createHash, randomBytes} from "node:crypto";
-import {readFileSync, writeFileSync} from "node:fs";
+import {readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join, dirname} from "node:path";
 
 const [origin, config] = process.argv.slice(2);
 if (!/^https:\/\/[a-z0-9.-]+$/.test(origin || "") || !config) { console.error("uso: origin config"); process.exit(2); }
@@ -17,8 +19,52 @@ const PEOPLE = {
 const q = v => v === null ? "NULL" : "'" + String(v).replace(/'/g, "''") + "'";
 // SMOKE_LOCAL_PERSIST e SMOKE_TARGET existem só para ensaiar o script localmente (wrangler dev).
 const target = process.env.SMOKE_TARGET || origin;
-const where = process.env.SMOKE_LOCAL_PERSIST ? ["--local", "--persist-to", process.env.SMOKE_LOCAL_PERSIST] : ["--remote"];
-const d1 = sqlFile => execFileSync(process.env.SMOKE_WRANGLER || "npx", [...(process.env.SMOKE_WRANGLER ? [] : ["--yes", "wrangler@4"]), "d1", "execute", "DB", ...where, "-c", config, "--file", sqlFile], {stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", env: {...process.env, CI: "true"}});
+const local = Boolean(process.env.SMOKE_LOCAL_PERSIST);
+const strict = process.env.SMOKE_STRICT === "1";
+const ACCOUNT = "8b569e836f8baded2d05378265c9bc0e";
+const DATABASE = "73e9787f-cbb0-4a3f-b4c4-63c76027c35d";
+const WORKER = "ebd-manager-avaliacoes-hml";
+const HML = "https://ebd-manager-avaliacoes-hml.nethanel-tec.workers.dev";
+
+async function validateTarget() {
+ if (local) {
+  const u = new URL(target);
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)) throw new Error("SMOKE local exige target de loopback.");
+  return;
+ }
+ if (origin !== HML || target !== HML || process.env.CLOUDFLARE_ACCOUNT_ID !== ACCOUNT || !process.env.CLOUDFLARE_API_TOKEN) throw new Error("Ambiente remoto não autorizado.");
+ const cfg = JSON.parse(readFileSync(config, "utf8").replace(/^\s*\/\/.*$/gm, ""));
+ if (cfg.name !== WORKER || cfg.account_id !== ACCOUNT || cfg.vars?.ENVIRONMENT !== "hml" || cfg.vars?.APP_ORIGIN !== HML || cfg.d1_databases?.length !== 1 || cfg.d1_databases[0].binding !== "DB" || cfg.d1_databases[0].database_id !== DATABASE || cfg.env) throw new Error("Configuração Wrangler não corresponde à homologação.");
+ const api = async path => {
+  const r = await fetch("https://api.cloudflare.com/client/v4/accounts/" + ACCOUNT + path, {headers: {Authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN}, redirect: "error", signal: AbortSignal.timeout(20000)});
+  const body = await r.json();
+  if (!r.ok || !body.success) throw new Error("Cloudflare não confirmou infraestrutura de homologação: HTTP " + r.status);
+  return body.result;
+ };
+ const sub = await api("/workers/subdomain");
+ if (sub.subdomain !== "nethanel-tec") throw new Error("Subdomínio inesperado.");
+ const db = await api("/d1/database/" + DATABASE);
+ if (db.uuid !== DATABASE || db.name !== "ebd-manager-db-preview-v2") throw new Error("D1 inesperado.");
+ const settings = await api("/workers/scripts/" + WORKER + "/settings");
+ const binding = settings.bindings?.find(b => b.type === "d1" && b.name === "DB");
+ if (!binding || (binding.database_id ?? binding.id) !== DATABASE) throw new Error("Binding do Worker publicado não corresponde ao D1 de homologação.");
+ const health = await fetch(HML + "/api/health", {redirect: "error", signal: AbortSignal.timeout(20000)});
+ const h = await health.json();
+ if (!health.ok || h.d1_connected !== true || h.auth?.schema_ready !== true || !String(h.revision).startsWith("avaliacoes-")) throw new Error("Health remoto não confirmado.");
+ if (strict && (h.r2_binding_present !== true || h.bible_api_configured !== true || process.env.BIBLE_EXPECTED !== "true")) throw new Error("R2 e Bíblia são obrigatórios na validação completa.");
+ console.log("Homologação confirmada; revisão publicada: " + h.revision);
+}
+await validateTarget(); // Antes de qualquer criação de sessão.
+
+const where = local ? ["--local", "--persist-to", process.env.SMOKE_LOCAL_PERSIST] : ["--remote"];
+const customWrangler = process.env.SMOKE_WRANGLER;
+if (customWrangler && !local) throw new Error("SMOKE_WRANGLER personalizado só é permitido localmente.");
+const npxCli = join(dirname(process.execPath), "node_modules", "npm", "bin", "npx-cli.js");
+if (process.platform === "win32" && !customWrangler && !existsSync(npxCli)) throw new Error("npx-cli.js não localizado; execute o smoke pelo workflow Ubuntu.");
+const executable = customWrangler || (process.platform === "win32" ? process.execPath : "npx");
+const prefix = customWrangler ? [] : [...(process.platform === "win32" ? [npxCli] : []), "--yes", "wrangler@4"];
+const runD1 = args => execFileSync(executable, [...prefix, "d1", "execute", "DB", ...where, "-c", config, ...args], {stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", env: {...process.env, CI: "true"}});
+const d1 = sqlFile => runD1(["--file", sqlFile]);
 const d1Safe = sqlFile => {
  try { d1(sqlFile); }
  catch (e) {
@@ -29,10 +75,12 @@ const d1Safe = sqlFile => {
  }
 };
 const d1Json = command => {
- const out = execFileSync(process.env.SMOKE_WRANGLER || "npx", [...(process.env.SMOKE_WRANGLER ? [] : ["--yes", "wrangler@4"]), "d1", "execute", "DB", ...where, "-c", config, "--json", "--command", command], {stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", env: {...process.env, CI: "true"}});
+ const out = runD1(["--json", "--command", command]);
  return JSON.parse(out.slice(out.indexOf("[")))[0].results[0];
 };
 const tokens = {};
+const runId = randomBytes(12).toString("hex");
+const sessionIds = [];
 const expires = new Date(Date.now() + 15 * 60000).toISOString();
 let sql = "";
 let n = 0;
@@ -44,10 +92,15 @@ for (const [name, [church, perfil, classe]] of Object.entries(PEOPLE)) {
  const email = "smoke-" + name.toLowerCase() + "@exemplo.invalid";
  sql += `INSERT OR IGNORE INTO usuarios(id,email,nome,ativo) VALUES (${q(uid)},${q(email)},${q("Teste " + name)},1);\n`;
  sql += `INSERT OR IGNORE INTO pessoas(id,user_id,igreja_id,classe_id,nome,email,perfil,status) VALUES (${q(pid)},${q(uid)},${q(church)},${q(classe)},${q("Teste " + name)},${q(email)},${q(perfil)},'ATIVO');\n`;
- sql += `INSERT INTO sessoes(id,usuario_id,token_hash,expira_em) VALUES (${q("smoke-s-" + name + "-" + Date.now())},${q(uid)},${q(createHash("sha256").update(token).digest("base64url"))},${q(expires)});\n`;
+ const sessionId = "smoke-s-" + name + "-" + runId;
+ sessionIds.push(sessionId);
+ sql += `INSERT INTO sessoes(id,usuario_id,token_hash,expira_em) VALUES (${q(sessionId)},${q(uid)},${q(createHash("sha256").update(token).digest("base64url"))},${q(expires)});\n`;
 }
-writeFileSync("/tmp/smoke-setup.sql", sql);
-writeFileSync("/tmp/smoke-cleanup.sql", "DELETE FROM sessoes WHERE id LIKE 'smoke-s-%';\n");
+const temp = mkdtempSync(join(tmpdir(), "ebd-smoke-"));
+const setupPath = join(temp, "setup.sql");
+const cleanupPath = join(temp, "cleanup.sql");
+writeFileSync(setupPath, sql, {mode: 0o600});
+writeFileSync(cleanupPath, "DELETE FROM sessoes WHERE id IN (" + sessionIds.map(q).join(",") + ");\n", {mode: 0o600});
 
 const results = [];
 // O GitHub mostra no máximo 10 anotações de aviso por etapa: os acertos vão para o log, as falhas viram ::error::.
@@ -55,12 +108,12 @@ const check = (label, ok, extra = "") => { results.push(ok); console.log((ok ? "
 async function call(who, method, path, body, headers = {}) {
  const h = {Cookie: "__Host-ebd_session=" + tokens[who], ...(method !== "GET" ? {Origin: origin} : {}), ...headers};
  if (body !== undefined) h["Content-Type"] = "application/json";
- const r = await fetch(target + path, {method, headers: h, body: body === undefined ? undefined : JSON.stringify(body)});
+ const r = await fetch(target + path, {redirect: "error", method, headers: h, body: body === undefined ? undefined : JSON.stringify(body)});
  return {status: r.status, body: await r.json().catch(() => ({}))};
 }
 
 try {
- d1Safe("/tmp/smoke-setup.sql");
+ d1Safe(setupPath);
  const profile = await call("admin", "GET", "/api/auth/profile");
  check("sessão válida e perfil ADMIN em /api/auth/profile", profile.status === 200 && profile.body.pessoa?.perfil === "ADMIN", "HTTP " + profile.status);
  const scope = {};
@@ -198,8 +251,10 @@ try {
 } catch (e) {
  check("execução do teste", false, e?.message ?? String(e));
 } finally {
- try { d1Safe("/tmp/smoke-cleanup.sql"); console.log("Sessões temporárias removidas."); } catch { console.log("::warning::Não foi possível remover as sessões temporárias (expiram em 15 minutos)."); }
+ try { d1Safe(cleanupPath); console.log("Sessões desta execução removidas."); } catch { check("limpeza das sessões desta execução", false, "Expiram em 15 minutos."); }
+ finally { rmSync(temp, {recursive: true, force: true}); }
 }
+if (strict && results.length < 55) check("cobertura mínima de 55 verificações", false, "Algumas verificações foram omitidas.");
 const ok = results.filter(Boolean).length;
 console.log(`::notice::Permissões em homologação: ${ok}/${results.length} verificações aprovadas.`);
 process.exit(ok === results.length ? 0 : 1);

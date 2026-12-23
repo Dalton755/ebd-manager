@@ -9,7 +9,7 @@ const schemaOf = db => db.prepare("SELECT type,name,sql FROM sqlite_master WHERE
 
 test("migração versionada 0015 é idêntica ao esquema aplicado pelo Worker", () => {
  const file = readFileSync(new URL("../d1/migrations/0015_avaliacoes.sql", import.meta.url), "utf8");
- for (const statement of ASSESSMENT_SCHEMA) assert.ok(file.includes(statement), "instrução ausente na migração: " + statement.slice(0, 60));
+ for (const statement of ASSESSMENT_SCHEMA) assert.ok(file.replace(/\r\n/g, "\n").includes(statement.replace(/\r\n/g, "\n")), "instrução ausente na migração: " + statement.slice(0, 60));
  for (const statement of ASSESSMENT_SCHEMA) assert.match(statement, /^CREATE (TABLE|UNIQUE INDEX|INDEX) IF NOT EXISTS /, "a migração só pode criar estruturas");
  assert.doesNotMatch(file, /^\s*(DROP|DELETE|UPDATE|ALTER|INSERT|REPLACE)\b/im, "a migração não pode ser destrutiva");
  const a = createD1([...BASE, "0015_avaliacoes.sql"]);
@@ -62,7 +62,7 @@ test("restrições de integridade rejeitam dados inconsistentes", () => {
 test("migração 0016 só adiciona colunas e índices, e equivale à autoatualização do Worker", async () => {
  const {ASSESSMENT_COLUMN_STATEMENTS, ASSESSMENT_INDEXES_M02} = await import("../worker/assessment-schema.mjs");
  const file = readFileSync(new URL("../d1/migrations/0016_avaliacoes_questoes.sql", import.meta.url), "utf8");
- for (const statement of [...ASSESSMENT_COLUMN_STATEMENTS, ...ASSESSMENT_INDEXES_M02]) assert.ok(file.includes(statement), "instrução ausente: " + statement.slice(0, 60));
+ for (const statement of [...ASSESSMENT_COLUMN_STATEMENTS, ...ASSESSMENT_INDEXES_M02]) assert.ok(file.replace(/\r\n/g, "\n").includes(statement.replace(/\r\n/g, "\n")), "instrução ausente: " + statement.slice(0, 60));
  assert.doesNotMatch(file, /^\s*(DROP|DELETE|UPDATE|INSERT|REPLACE)\b/im);
  assert.doesNotMatch(file, /DROP COLUMN|RENAME/i);
  const columns = db => ["avaliacoes", "avaliacao_questoes"].map(t => db.prepare("PRAGMA table_info(" + t + ")").all().map(c => [c.name, c.type, c.notnull, c.dflt_value]));
@@ -84,7 +84,7 @@ test("migração 0017 só cria a tabela de importações e equivale à autoatual
  const {ASSESSMENT_IMPORT_SCHEMA} = await import("../worker/assessment-schema.mjs");
  const file = readFileSync(new URL("../d1/migrations/0017_avaliacoes_importacoes.sql", import.meta.url), "utf8");
  for (const statement of ASSESSMENT_IMPORT_SCHEMA) {
-  assert.ok(file.includes(statement), "instrução ausente: " + statement.slice(0, 60));
+  assert.ok(file.replace(/\r\n/g, "\n").includes(statement.replace(/\r\n/g, "\n")), "instrução ausente: " + statement.slice(0, 60));
   assert.match(statement, /^CREATE (TABLE|INDEX) IF NOT EXISTS /);
  }
  assert.doesNotMatch(file, /^\s*(DROP|DELETE|UPDATE|ALTER|INSERT|REPLACE)\b/im);
@@ -114,7 +114,7 @@ test("migração 0018 só adiciona colunas, tabelas, índices e gatilhos, preser
  const {ASSESSMENT_COLUMN_STATEMENTS_M04, ASSESSMENT_LIFECYCLE_SCHEMA} = await import("../worker/assessment-schema.mjs");
  const file = readFileSync(new URL("../d1/migrations/0018_avaliacoes_ciclo.sql", import.meta.url), "utf8");
  for (const statement of [...ASSESSMENT_COLUMN_STATEMENTS_M04, ...ASSESSMENT_LIFECYCLE_SCHEMA]) {
-  assert.ok(file.includes(statement), "instrução ausente: " + statement.slice(0, 60));
+  assert.ok(file.replace(/\r\n/g, "\n").includes(statement.replace(/\r\n/g, "\n")), "instrução ausente: " + statement.slice(0, 60));
   assert.match(statement, /^(ALTER TABLE \w+ ADD COLUMN|CREATE (TABLE|INDEX|TRIGGER) IF NOT EXISTS) /);
  }
  assert.doesNotMatch(file, /^\s*(DROP|DELETE|UPDATE|INSERT|REPLACE)\b/im, "nada é removido ou reescrito");
