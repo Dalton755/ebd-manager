@@ -123,7 +123,11 @@ export async function runAuthenticatedTests({ origin, tokens, check }) {
 
               check(`Playwright ${device}: configuracao de agendamento`, true);
 
-            } catch {
+            } catch (error) {
+              console.error("DIAGNOSTICO FORMULARIO:", device);
+              console.error("Tipo:", error.name);
+              console.error("Detalhes:", error.message);
+              console.error("Pagina:", new URL(page.url()).pathname);
               check(`Playwright ${device}: formulario de avaliacao`, false);
             }
           }
