@@ -68,6 +68,28 @@ export async function runAuthenticatedTests({ origin, tokens, check }) {
 
           if (who === "prof") {
             try {
+              if (device === "Pixel 7") {
+                const modal = page.getByRole("dialog", {
+                  name: "Instale o EBD Manager"
+                });
+
+                await modal.waitFor({
+                  state: "visible",
+                  timeout: 15000
+                });
+
+                await modal.getByRole("button", {
+                  name: "Agora não",
+                  exact: true
+                }).last().click();
+
+                await modal.waitFor({
+                  state: "hidden"
+                });
+
+                check("Playwright mobile: modal de instalacao dispensado", true);
+              }
+
               await create.click();
 
               const title = page.getByPlaceholder(
