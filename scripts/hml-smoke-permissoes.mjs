@@ -44,7 +44,16 @@ async function validateTarget() {
  const sub = await api("/workers/subdomain");
  if (sub.subdomain !== "nethanel-tec") throw new Error("Subdomínio inesperado.");
  const db = await api("/d1/database/" + DATABASE);
- if (db.uuid !== DATABASE || db.name !== "ebd-manager-db-preview-v2") throw new Error("D1 inesperado.");
+ const dbId = db.uuid ?? db.id;
+ console.log("D1 retornado: " + JSON.stringify({
+  uuid: db.uuid ?? null,
+  id: db.id ?? null,
+  name: db.name ?? null,
+  esperado: DATABASE
+ }));
+ if (dbId !== DATABASE || db.name !== "ebd-manager-db-preview-v2") {
+  throw new Error("D1 inesperado: identificador ou nome divergente.");
+ }
  const settings = await api("/workers/scripts/" + WORKER + "/settings");
  const binding = settings.bindings?.find(b => b.type === "d1" && b.name === "DB");
  if (!binding || (binding.database_id ?? binding.id) !== DATABASE) throw new Error("Binding do Worker publicado não corresponde ao D1 de homologação.");
