@@ -44,6 +44,24 @@ jobs:
         run: |
           set -o pipefail
           npm run build 2>&1 | tee reports/build.log
+      - name: Instalar Chromium
+        run: npx playwright install --with-deps chromium
+        if: runner.os == 'Linux'
+      - name: Instalar Chromium Windows
+        run: npx playwright install chromium
+        if: runner.os == 'Windows'
+      - name: Testes Playwright
+        run: npm run test:e2e
+      - name: Guardar relatorio Playwright
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-${{ matrix.os }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
       - name: Guardar resultados
         if: always()
         uses: actions/upload-artifact@v4
@@ -64,6 +82,7 @@ jobs:
       WRANGLER_SEND_METRICS: 'false'
       BIBLE_EXPECTED: 'true'
       SMOKE_STRICT: '1'
+      SMOKE_PLAYWRIGHT: '1'
       ORIGIN: https://ebd-manager-avaliacoes-hml.nethanel-tec.workers.dev
       CONFIG: wrangler.hml-avaliacoes.generated.jsonc
     steps:
@@ -71,6 +90,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Instalar dependencias E2E
+        run: npm ci --no-audit --no-fund
+      - name: Instalar navegador E2E
+        run: npx playwright install --with-deps chromium
       - name: Confirmar e testar homologação publicada
         shell: bash
         run: |

@@ -123,6 +123,10 @@ async function call(who, method, path, body, headers = {}) {
 
 try {
  d1Safe(setupPath);
+ if (process.env.SMOKE_PLAYWRIGHT === "1") {
+  const {runAuthenticatedTests} = await import("../e2e/authenticated.mjs");
+  await runAuthenticatedTests({origin: target, tokens, check});
+ }
  const profile = await call("admin", "GET", "/api/auth/profile");
  check("sessão válida e perfil ADMIN em /api/auth/profile", profile.status === 200 && profile.body.pessoa?.perfil === "ADMIN", "HTTP " + profile.status);
  const scope = {};

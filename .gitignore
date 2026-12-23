@@ -45,3 +45,8 @@ dist
 # Ícones PWA gerados por scripts/build-pwa-icons.mjs no prebuild
 public/icons/ebd-original-*.png
 wrangler.hml-avaliacoes.generated.jsonc
+
+# Playwright
+/playwright-report/
+/test-results/
+/playwright/.auth/
