@@ -67,6 +67,7 @@ export async function runAuthenticatedTests({ origin, tokens, check }) {
           check(`Playwright ${device} ${who}: menu e perfil`, true);
 
           if (who === "prof") {
+            let createdAssessmentId = null;
             try {
               if (device === "Pixel 7") {
                 const modal = page.getByRole("dialog", {
@@ -145,12 +146,92 @@ export async function runAuthenticatedTests({ origin, tokens, check }) {
 
               check(`Playwright ${device}: configuracao de agendamento`, true);
 
+              await page.getByRole("radio", {
+                name: "Liberar ao publicar",
+                exact: true
+              }).click();
+
+              const uniqueTitle = `E2E ${device} ${Date.now()}`;
+
+              await title.fill(uniqueTitle);
+
+              await page.getByRole("button", {
+                name: "Salvar rascunho",
+                exact: true
+              }).click();
+
+              await page.waitForURL(
+                /\/avaliacoes\/[0-9a-f-]{36}$/,
+                {timeout: 30000}
+              );
+
+              const assessmentId = new URL(page.url())
+                .pathname.split("/").pop();
+
+              createdAssessmentId = assessmentId;
+              const endpoint = `/api/avaliacoes/${assessmentId}`;
+
+              const saved = await context.request.get(endpoint);
+
+              assert.equal(saved.status(), 200);
+
+              const data = await saved.json();
+
+              assert.equal(data.titulo, uniqueTitle);
+              assert.equal(data.duracao_minutos, 30);
+              assert.equal(data.tentativas_max, 1);
+              assert.equal(data.pontuacao_maxima, 100);
+              assert.equal(data.nota_minima, 70);
+              assert.equal(data.situacao, "RASCUNHO");
+
+              check(`Playwright ${device}: rascunho persistido`, true);
+
+              await page.reload();
+
+              await page.getByText(uniqueTitle, {
+                exact: true
+              }).first().waitFor({
+                state: "visible",
+                timeout: 30000
+              });
+
+              check(`Playwright ${device}: persistencia apos recarregar`, true);
+
             } catch (error) {
               console.error("DIAGNOSTICO FORMULARIO:", device);
               console.error("Tipo:", error.name);
               console.error("Detalhes:", error.message);
               console.error("Pagina:", new URL(page.url()).pathname);
               check(`Playwright ${device}: formulario de avaliacao`, false);
+            } finally {
+              if (createdAssessmentId) {
+                try {
+                  const endpoint = `/api/avaliacoes/${createdAssessmentId}`;
+
+                  const current = await context.request.get(endpoint);
+                  assert.equal(current.status(), 200);
+
+                  const record = await current.json();
+
+                  const archived = await context.request.post(
+                    endpoint + "/arquivar",
+                    {
+                      headers: {Origin: origin},
+                      data: {versao: record.versao}
+                    }
+                  );
+
+                  assert.equal(archived.status(), 200);
+
+                  const result = await archived.json();
+                  assert.equal(result.status, "ARQUIVADA");
+
+                  check(`Playwright ${device}: arquivamento automatico`, true);
+                } catch (error) {
+                  console.error("Falha no arquivamento:", error.message);
+                  check(`Playwright ${device}: arquivamento automatico`, false);
+                }
+              }
             }
           }
 
