@@ -197,6 +197,216 @@ export async function runAuthenticatedTests({ origin, tokens, check }) {
 
               check(`Playwright ${device}: persistencia apos recarregar`, true);
 
+              await page.getByRole("button", {
+                name: "Mais ações",
+                exact: true
+              }).click();
+
+              await page.getByRole("menuitem", {
+                name: "Editar",
+                exact: true
+              }).click();
+
+              const editTitle = page.getByPlaceholder(
+                "Ex.: Avaliação da Lição 13"
+              );
+
+              await editTitle.waitFor({state: "visible"});
+
+              assert.equal(
+                await editTitle.inputValue(),
+                uniqueTitle
+              );
+
+              const updatedTitle = uniqueTitle + " EDITADA";
+
+              await editTitle.fill(updatedTitle);
+
+              await page.getByRole("button", {
+                name: "Salvar alterações",
+                exact: true
+              }).click();
+
+              await page.waitForURL(
+                new RegExp("/avaliacoes/" + assessmentId + "$")
+              );
+
+              const updated = await context.request.get(endpoint);
+
+              assert.equal(updated.status(), 200);
+
+              const updatedData = await updated.json();
+
+              assert.equal(updatedData.titulo, updatedTitle);
+              assert.equal(updatedData.duracao_minutos, 30);
+              assert.equal(updatedData.pontuacao_maxima, 100);
+              assert.ok(updatedData.versao > data.versao);
+
+              check(`Playwright ${device}: edicao persistida`, true);
+
+              await page.getByRole("button", {
+                name: "Publicar",
+                exact: true
+              }).click();
+
+              await page.getByRole("heading", {
+                name: /pendência.*publicação/
+              }).waitFor({state: "visible"});
+
+              check(`Playwright ${device}: bloqueio de publicacao incompleta`, true);
+
+              await page.goto(`/avaliacoes/${assessmentId}`);
+
+              await page.getByRole("link", {
+                name: "Adicionar questão",
+                exact: true
+              }).click();
+
+              const question = page.getByPlaceholder("Digite a pergunta");
+
+              await question.waitFor({state: "visible"});
+              await question.fill("Questao ficticia de teste E2E");
+
+              const alternatives = page.getByRole("textbox", {
+                name: /Texto da alternativa/
+              });
+
+              await alternatives.first().waitFor({state: "visible"});
+
+              const count = await alternatives.count();
+              assert.ok(count >= 2);
+
+              for (let i = 0; i < count; i++) {
+                await alternatives.nth(i).fill(
+                  `Alternativa ficticia ${i + 1}`
+                );
+              }
+
+              const correct = page.getByRole("radio", {
+                name: "Marcar alternativa A como correta"
+              });
+
+              if (await correct.getAttribute("aria-checked") !== "true") {
+                await correct.click();
+              }
+
+              const points = page.getByLabel("Pontuação", {
+                exact: true
+              });
+
+              if (await points.isEnabled()) {
+                await points.fill("100");
+              }
+
+              await page.getByRole("button", {
+                name: "Salvar questão",
+                exact: true
+              }).click();
+
+              await page.waitForURL(
+                new RegExp("/avaliacoes/" + assessmentId + "$")
+              );
+
+              await page.getByText("Questao ficticia de teste E2E", {
+                exact: true
+              }).first().waitFor({state: "visible"});
+
+              check(`Playwright ${device}: cadastro de questao`, true);
+
+              await page.getByRole("button", {
+                name: "Publicar",
+                exact: true
+              }).click();
+
+              await page.getByText(
+                "Nenhuma pendência. Revise o resumo e confirme.",
+                {exact: true}
+              ).waitFor({state: "visible"});
+
+              await page.getByRole("checkbox", {
+                name: /Revisei o resumo/
+              }).check();
+
+              await page.getByRole("button", {
+                name: "Publicar agora",
+                exact: true
+              }).click();
+
+              await page.waitForURL(
+                new RegExp("/avaliacoes/" + assessmentId + "$")
+              );
+
+              const live = await context.request.get(endpoint);
+              assert.equal(live.status(), 200);
+
+              const liveData = await live.json();
+              assert.equal(liveData.situacao, "DISPONIVEL");
+
+              check(`Playwright ${device}: publicacao efetiva`, true);
+
+              const student = await browser.newContext({
+                ...devices[device],
+                baseURL: origin
+              });
+
+              try {
+                await student.addCookies([{
+                  name: "__Host-ebd_session",
+                  value: tokens.aluno,
+                  url: origin,
+                  secure: true,
+                  httpOnly: true,
+                  sameSite: "Lax"
+                }]);
+
+                const visible = await student.request.get(endpoint);
+                assert.equal(visible.status(), 200);
+
+                const studentData = await visible.json();
+                assert.equal(studentData.situacao, "DISPONIVEL");
+
+                const forbidden = await student.request.get(
+                  endpoint + "/previa?gabarito=1"
+                );
+
+                assert.equal(forbidden.status(), 403);
+
+                const studentPage = await student.newPage();
+
+                await studentPage.goto(`/avaliacoes/${assessmentId}`);
+
+                await studentPage.getByRole("heading", {
+                  name: updatedTitle,
+                  exact: true
+                }).waitFor({state: "visible"});
+
+                check(`Playwright ${device}: acesso do aluno`, true);
+                check(`Playwright ${device}: protecao do gabarito`, true);
+
+              } finally {
+                await student.close();
+              }
+
+              await page.getByRole("button", {
+                name: "Encerrar",
+                exact: true
+              }).click();
+
+              await page.getByRole("dialog").getByRole("button", {
+                name: "Encerrar agora",
+                exact: true
+              }).click();
+
+              await page.getByRole("dialog").waitFor({
+                state: "hidden"
+              });
+
+              const closed = await context.request.get(endpoint);
+              assert.equal(closed.status(), 200);
+              assert.equal((await closed.json()).situacao, "ENCERRADA");
+
+              check(`Playwright ${device}: encerramento efetivo`, true);
+
             } catch (error) {
               console.error("DIAGNOSTICO FORMULARIO:", device);
               console.error("Tipo:", error.name);
