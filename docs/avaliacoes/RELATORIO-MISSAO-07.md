@@ -166,7 +166,7 @@ Workflow `deploy-hml-avaliacoes.yml` no commit `6273267`, concluído com sucesso
 ## 10. Commit final
 
 - Funcionalidade: `6273267` ("feat(avaliacoes): Missão 07, inteligência pedagógica").
-- Relatório: commit seguinte, que adiciona este arquivo.
+- Relatório: `9bc1896` (este arquivo; o deploy desse commit repete a publicação com o mesmo código).
 
 ## 11. Limitações e observações
 
