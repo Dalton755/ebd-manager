@@ -9,7 +9,8 @@ export const EDITABLE_STATUSES = ["RASCUNHO"];
 // Agendadas aparecem ao aluno como "Próximas" (sem questões); canceladas nunca aparecem.
 export const STUDENT_VISIBLE_STATUSES = ["AGENDADA", "LIBERADA", "ENCERRADA"];
 const AUDIENCE_MODES = ["TODAS", "CLASSES", "ALUNOS"];
-const BOOL_FIELDS = ["embaralhar_questoes", "embaralhar_alternativas", "permite_biblia", "permite_voltar", "permite_revisar", "exigir_todas", "exibir_nota", "exibir_respostas", "exibir_comentarios", "exibir_ranking"];
+const BOOL_FIELDS = ["embaralhar_questoes", "embaralhar_alternativas", "permite_biblia", "permite_voltar", "permite_revisar", "exigir_todas", "exibir_nota", "exibir_respostas", "exibir_comentarios", "exibir_ranking", "exibir_respostas_aluno", "exibir_explicacoes", "exibir_referencias", "exibir_situacao"];
+const GRADE_POLICIES = ["MAIOR", "ULTIMA", "MEDIA"];
 const RESULT_MODES = ["IMEDIATA", "APOS_ENCERRAMENTO", "MANUAL"];
 const RELEASE_MODES = ["MANUAL", "AGENDADA"];
 // Aceita UUIDs e os identificadores textuais usados pelo seed ADVE-HML
@@ -28,7 +29,7 @@ export const MENU = [
  // Acompanhamento de tentativas em andamento depende do ambiente de resolução (Missão 05).
  {chave: "andamento", titulo: "Avaliações em andamento", missao: 5, perfis: [...MANAGER_ROLES, "ALUNO"]},
  {chave: "correcoes", titulo: "Correções pendentes", missao: 6, perfis: MANAGER_ROLES},
- {chave: "resultados", titulo: "Resultados", missao: 7, perfis: [...MANAGER_ROLES, "ALUNO"]},
+ {chave: "resultados", titulo: "Resultados", missao: 6, perfis: [...MANAGER_ROLES, "ALUNO"]},
  {chave: "ranking", titulo: "Ranking", missao: 7, perfis: MANAGER_ROLES},
  {chave: "historico", titulo: "Histórico", missao: 1, perfis: [...MANAGER_ROLES, "ALUNO"]}
 ];
@@ -77,7 +78,9 @@ export const DEFAULTS = {
  tentativas_max: 1, pontuacao_maxima: 10, nota_minima: 6, embaralhar_questoes: 0,
  embaralhar_alternativas: 0, exibicao_resultado: "APOS_ENCERRAMENTO", permite_biblia: 1,
  publico_modo: "CLASSES", permite_voltar: 1, permite_revisar: 1, exigir_todas: 0,
- exibir_nota: 1, exibir_respostas: 0, exibir_comentarios: 1, exibir_ranking: 0
+ exibir_nota: 1, exibir_respostas: 0, exibir_comentarios: 1, exibir_ranking: 0,
+ // Missão 06: política de nota entre tentativas e controles de exibição do resultado.
+ politica_nota: "MAIOR", exibir_respostas_aluno: 1, exibir_explicacoes: 0, exibir_referencias: 1, exibir_situacao: 1
 };
 
 export const SETTINGS_FIELDS = ["titulo", ...Object.keys(DEFAULTS)];
@@ -122,6 +125,8 @@ export function validateSettings(body, current = null) {
  data.nota_minima = pick("nota_minima");
  if (typeof data.nota_minima !== "number" || !Number.isFinite(data.nota_minima) || data.nota_minima < 0) errors.push("A nota mínima deve ser zero ou maior.");
  else if (typeof data.pontuacao_maxima === "number" && data.nota_minima > data.pontuacao_maxima) errors.push("A nota mínima não pode superar a pontuação máxima.");
+ data.politica_nota = pick("politica_nota") ?? "MAIOR";
+ if (!GRADE_POLICIES.includes(data.politica_nota)) errors.push("Política de nota inválida.");
  data.publico_modo = pick("publico_modo");
  if (!AUDIENCE_MODES.includes(data.publico_modo)) errors.push("Forma de seleção do público inválida.");
  for (const key of BOOL_FIELDS) {

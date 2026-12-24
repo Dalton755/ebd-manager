@@ -66,7 +66,7 @@ test("migração 0016 só adiciona colunas e índices, e equivale à autoatualiz
  assert.doesNotMatch(file, /^\s*(DROP|DELETE|UPDATE|INSERT|REPLACE)\b/im);
  assert.doesNotMatch(file, /DROP COLUMN|RENAME/i);
  const columns = db => ["avaliacoes", "avaliacao_questoes"].map(t => db.prepare("PRAGMA table_info(" + t + ")").all().map(c => [c.name, c.type, c.notnull, c.dflt_value]));
- const a = createD1([...BASE, "0015_avaliacoes.sql", "0016_avaliacoes_questoes.sql", "0017_avaliacoes_importacoes.sql", "0018_avaliacoes_ciclo.sql"]);
+ const a = createD1([...BASE, "0015_avaliacoes.sql", "0016_avaliacoes_questoes.sql", "0017_avaliacoes_importacoes.sql", "0018_avaliacoes_ciclo.sql", "0019_avaliacoes_correcao.sql"]);
  const b = createD1([...BASE, "0015_avaliacoes.sql"]);
  b.db.exec("INSERT INTO igrejas(id,nome) VALUES ('ig','Igreja')");
  b.db.exec("INSERT INTO pessoas(id,igreja_id,nome,email,perfil,status) VALUES ('p1','ig','Prof','p1@x','PROFESSOR','ATIVO')");
@@ -89,7 +89,7 @@ test("migração 0017 só cria a tabela de importações e equivale à autoatual
  }
  assert.doesNotMatch(file, /^\s*(DROP|DELETE|UPDATE|ALTER|INSERT|REPLACE)\b/im);
  const all = ["0015_avaliacoes.sql", "0016_avaliacoes_questoes.sql"];
- const a = createD1([...BASE, ...all, "0017_avaliacoes_importacoes.sql", "0018_avaliacoes_ciclo.sql"]);
+ const a = createD1([...BASE, ...all, "0017_avaliacoes_importacoes.sql", "0018_avaliacoes_ciclo.sql", "0019_avaliacoes_correcao.sql"]);
  const b = createD1([...BASE, ...all]);
  resetAssessmentSchemaCache();
  await ensureAssessmentSchema({DB: b.DB});
@@ -130,7 +130,7 @@ test("migração 0018 só adiciona colunas, tabelas, índices e gatilhos, preser
  const b = createD1([...BASE, ...prev]);
  resetAssessmentSchemaCache();
  await ensureAssessmentSchema({DB: b.DB});
- const c = createD1([...BASE, ...prev, "0018_avaliacoes_ciclo.sql"]);
+ const c = createD1([...BASE, ...prev, "0018_avaliacoes_ciclo.sql", "0019_avaliacoes_correcao.sql"]);
  assert.deepEqual(schemaOf(c.db), schemaOf(b.db));
  const cols = db => ["avaliacoes", "avaliacao_tentativas", "avaliacao_configuracoes"].map(t => db.prepare("PRAGMA table_info(" + t + ")").all().map(x => [x.name, x.type, x.notnull, x.dflt_value]));
  assert.deepEqual(cols(c.db), cols(b.db));
@@ -140,6 +140,60 @@ test("migração 0018 só adiciona colunas, tabelas, índices e gatilhos, preser
  assert.throws(() => a.db.exec("DELETE FROM avaliacao_versoes WHERE id='v1'"), /imutavel/);
  assert.throws(() => a.db.exec("INSERT INTO avaliacao_participantes(avaliacao_id,igreja_id,pessoa_id,tipo,created_at) VALUES ('a1','ig','p1','OUTRO','x')"), /CHECK/);
  assert.throws(() => a.db.exec("UPDATE avaliacoes SET publico_modo='NINGUEM' WHERE id='a1'"), /CHECK/);
+ resetAssessmentSchemaCache();
+ await ensureAssessmentSchema({DB: b.DB}); // idempotente
+ a.db.close(); b.db.close(); c.db.close(); resetAssessmentSchemaCache();
+});
+
+test("migração 0019 só adiciona colunas, tabelas, índices e gatilhos, preserva dados e protege respostas, histórico e anulações", async () => {
+ const {ASSESSMENT_COLUMN_STATEMENTS_M06, ASSESSMENT_GRADING_SCHEMA} = await import("../worker/assessment-schema.mjs");
+ const file = readFileSync(new URL("../d1/migrations/0019_avaliacoes_correcao.sql", import.meta.url), "utf8");
+ for (const statement of [...ASSESSMENT_COLUMN_STATEMENTS_M06, ...ASSESSMENT_GRADING_SCHEMA]) {
+  assert.ok(file.replace(/\r\n/g, "\n").includes(statement.replace(/\r\n/g, "\n")), "instrução ausente: " + statement.slice(0, 60));
+  assert.match(statement, /^(ALTER TABLE \w+ ADD COLUMN|CREATE (TABLE|INDEX|TRIGGER) IF NOT EXISTS) /);
+ }
+ assert.doesNotMatch(file, /^\s*(DROP|DELETE|UPDATE|INSERT|REPLACE)\b/im, "nada é removido ou reescrito");
+ assert.doesNotMatch(file, /DROP COLUMN|RENAME/i);
+ const prev = ["0015_avaliacoes.sql", "0016_avaliacoes_questoes.sql", "0017_avaliacoes_importacoes.sql", "0018_avaliacoes_ciclo.sql"];
+ const a = createD1([...BASE, ...prev]);
+ a.db.exec("INSERT INTO igrejas(id,nome) VALUES ('ig','A')");
+ a.db.exec("INSERT INTO pessoas(id,igreja_id,nome,email,perfil,status) VALUES ('p1','ig','Prof','p1@x','PROFESSOR','ATIVO'),('s1','ig','Aluno','s1@x','ALUNO','ATIVO')");
+ a.db.exec("INSERT INTO avaliacoes(id,igreja_id,titulo,status,criado_por,atualizado_por,created_at,updated_at,exibicao_resultado) VALUES ('a1','ig','Prova antiga','ENCERRADA','p1','p1','x','x','MANUAL')");
+ a.db.exec("INSERT INTO avaliacao_questoes(id,igreja_id,avaliacao_id,tipo,enunciado,criado_por,created_at,updated_at) VALUES ('q1','ig','a1','DISCURSIVA','Explique','p1','x','x')");
+ a.db.exec("INSERT INTO avaliacao_tentativas(id,igreja_id,avaliacao_id,pessoa_id,numero,status,iniciada_em,finalizada_em,created_at,updated_at) VALUES ('t1','ig','a1','s1',1,'EM_ANDAMENTO','2026-01-01T00:00:00Z',NULL,'x','x')");
+ a.db.exec("INSERT INTO avaliacao_respostas(id,igreja_id,tentativa_id,questao_id,resposta_json,salva_em) VALUES ('r1','ig','t1','q1','\"texto original\"','x')");
+ a.db.exec("UPDATE avaliacao_tentativas SET status='ENVIADA',finalizada_em='2026-01-01T00:10:00Z' WHERE id='t1'");
+ a.db.exec(file);
+ const row = a.db.prepare("SELECT status,politica_nota,divulgacao_modo,exibir_respostas_aluno,exibir_explicacoes,exibir_referencias,exibir_situacao,exibicao_resultado FROM avaliacoes WHERE id='a1'").get();
+ assert.deepEqual({...row}, {status: "ENCERRADA", politica_nota: "MAIOR", divulgacao_modo: null, exibir_respostas_aluno: 1, exibir_explicacoes: 0, exibir_referencias: 1, exibir_situacao: 1, exibicao_resultado: "MANUAL"}, "dados existentes preservados com valores padrão");
+ assert.equal(a.db.prepare("SELECT correcao_status FROM avaliacao_tentativas WHERE id='t1'").get().correcao_status, null, "tentativas antigas aguardam a correção automática");
+ // Respostas entregues são imutáveis no próprio banco.
+ assert.throws(() => a.db.exec("UPDATE avaliacao_respostas SET resposta_json='\"alterada\"' WHERE id='r1'"), /imutavel/);
+ assert.throws(() => a.db.exec("DELETE FROM avaliacao_respostas WHERE id='r1'"), /imutavel/);
+ assert.throws(() => a.db.exec("INSERT INTO avaliacao_respostas(id,igreja_id,tentativa_id,questao_id,salva_em) VALUES ('r2','ig','t1','q1','x')"), /imutavel|UNIQUE/);
+ assert.equal(a.db.prepare("SELECT resposta_json FROM avaliacao_respostas WHERE id='r1'").get().resposta_json, '"texto original"');
+ // Itens de correção respeitam limites; histórico e anulações não podem ser alterados nem apagados.
+ const item = (id, extra) => a.db.exec("INSERT INTO avaliacao_correcao_itens(id,igreja_id,avaliacao_id,tentativa_id,pessoa_id,questao_id,numero,tipo,maximo_cent,pontuacao_cent,situacao,origem,created_at,updated_at) VALUES ('" + id + "','ig','a1','t1','s1','q1',1,'DISCURSIVA',500," + extra + ",'AUTOMATICA','x','x')");
+ assert.throws(() => item("i0", "600,'CORRETA'"), /CHECK/, "acima do máximo");
+ assert.throws(() => item("i0", "-1,'INCORRETA'"), /CHECK/, "negativa");
+ assert.throws(() => item("i0", "NULL,'CORRETA'"), /CHECK/, "sem nota fora de pendência");
+ item("i1", "NULL,'PENDENTE'");
+ a.db.exec("INSERT INTO avaliacao_correcao_historico(id,igreja_id,avaliacao_id,tentativa_id,questao_id,tipo,created_at) VALUES ('h1','ig','a1','t1','q1','AUTOMATICA','x')");
+ assert.throws(() => a.db.exec("UPDATE avaliacao_correcao_historico SET tipo='MANUAL' WHERE id='h1'"), /imutavel/);
+ assert.throws(() => a.db.exec("DELETE FROM avaliacao_correcao_historico WHERE id='h1'"), /imutavel/);
+ a.db.exec("INSERT INTO avaliacao_anulacoes(id,igreja_id,avaliacao_id,versao_publicada_id,questao_id,politica,justificativa,autor_id,created_at) VALUES ('n1','ig','a1','v1','q1','DESCONSIDERAR','Enunciado ambíguo','p1','x')");
+ assert.throws(() => a.db.exec("INSERT INTO avaliacao_anulacoes(id,igreja_id,avaliacao_id,versao_publicada_id,questao_id,politica,justificativa,autor_id,created_at) VALUES ('n2','ig','a1','v1','q1','DESCONSIDERAR','Enunciado ambíguo','p1','x')"), /UNIQUE/);
+ assert.throws(() => a.db.exec("UPDATE avaliacao_anulacoes SET politica='PONTUACAO_INTEGRAL' WHERE id='n1'"), /imutavel/);
+ assert.throws(() => a.db.exec("DELETE FROM avaliacao_anulacoes WHERE id='n1'"), /imutavel/);
+ assert.throws(() => a.db.exec("INSERT INTO avaliacao_anulacoes(id,igreja_id,avaliacao_id,versao_publicada_id,questao_id,politica,justificativa,autor_id,created_at) VALUES ('n3','ig','a1','v1','q9','APAGAR','Enunciado ambíguo','p1','x')"), /CHECK/);
+ // Equivalência com a autoatualização do Worker.
+ const b = createD1([...BASE, ...prev]);
+ resetAssessmentSchemaCache();
+ await ensureAssessmentSchema({DB: b.DB});
+ const c = createD1([...BASE, ...prev, "0019_avaliacoes_correcao.sql"]);
+ assert.deepEqual(schemaOf(c.db), schemaOf(b.db));
+ const cols = db => ["avaliacoes", "avaliacao_tentativas", "avaliacao_resultados"].map(t => db.prepare("PRAGMA table_info(" + t + ")").all().map(x => [x.name, x.type, x.notnull, x.dflt_value]));
+ assert.deepEqual(cols(c.db), cols(b.db));
  resetAssessmentSchemaCache();
  await ensureAssessmentSchema({DB: b.DB}); // idempotente
  a.db.close(); b.db.close(); c.db.close(); resetAssessmentSchemaCache();

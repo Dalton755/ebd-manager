@@ -1,6 +1,7 @@
 // API do módulo de Avaliações: /api/avaliacoes/*
 // Toda autorização é validada aqui; a interface apenas reflete as capacidades retornadas.
 import {attemptRoutes, syncAttempts} from "./assessment-attempts.mjs";
+import {syncGrading, gradingCollectionRoutes, gradingAssessmentRoutes, studentResultsList} from "./assessment-grading.mjs";
 import {getSession} from "./auth-preview.mjs";
 import {ensureAssessmentSchema} from "./assessment-schema.mjs";
 import {
@@ -320,6 +321,7 @@ export async function assessments(req, env) {
   await ensureAssessmentSchema(env);
   await syncSchedules(env, actor.igreja_id, new Date().toISOString()); // horário do servidor decide liberação e encerramento
   await syncAttempts(env, actor.igreja_id);
+  await syncGrading(env, actor.igreja_id); // Missão 06: correção automática das entregas e divulgações alcançadas
   const scope = await classScope(env, actor);
   const parts = url.pathname.split("/").filter(Boolean); // ["api","avaliacoes",...]
   const id = parts[2];
@@ -341,8 +343,26 @@ export async function assessments(req, env) {
    if (!MANAGER_ROLES.includes(actor.perfil)) return fail("Você não possui permissão para esta operação.", 403);
    return (await lifecycleCollectionRoutes(env, actor, scope, parts, method, req, url)) ?? fail("Operação indisponível.", 404);
   }
+  if (id === "correcoes") {
+   if (!MANAGER_ROLES.includes(actor.perfil)) return fail("Você não possui permissão para acessar a central de correção.", 403);
+   return gradingCollectionRoutes(env, actor, scope, parts, method, req, url);
+  }
+  if (id === "resultados" && parts.length === 3 && method === "GET") {
+   if (actor.perfil !== "ALUNO") return fail("A lista de resultados pessoais é exclusiva do aluno.", 403);
+   return studentResultsList(env, actor);
+  }
   if (!isId(id)) return fail("Avaliação inválida.", 400);
-  if (parts.length === 4 && ["tentativa","iniciar","respostas","navegar","finalizar"].includes(parts[3])) return await attemptRoutes(env, actor, id, parts[3], method, req);
+  if (parts.length === 4 && ["tentativa","iniciar","respostas","navegar","finalizar"].includes(parts[3])) {
+   const response = await attemptRoutes(env, actor, id, parts[3], method, req);
+   if (parts[3] === "finalizar" && response.ok) await syncGrading(env, actor.igreja_id); // correção automática logo após a entrega
+   return response;
+  }
+  if (parts.length >= 4 && ["resultado", "resultados", "divulgacao", "divulgar", "ocultar-resultados", "anulacoes"].includes(parts[3])) {
+   const found = await findForActor(env, actor, scope, id);
+   if (!found) return fail("Avaliação não encontrada.", 404);
+   const graded = await gradingAssessmentRoutes(env, actor, scope, found, parts, method, req, url);
+   if (graded) return graded;
+  }
   if (parts.length === 3 && method === "GET") return detail(env, actor, scope, id);
   if (!MANAGER_ROLES.includes(actor.perfil)) return fail("Você não possui permissão para esta operação.", 403);
   if (parts.length === 3 && method === "PATCH") return update(env, actor, scope, id, req);

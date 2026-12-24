@@ -262,10 +262,37 @@ export const ASSESSMENT_COLUMNS_M04 = [
  ["avaliacao_configuracoes", "fuso_horario", "TEXT NOT NULL DEFAULT 'America/Sao_Paulo' CHECK(length(fuso_horario) BETWEEN 3 AND 64)"]
 ];
 
-export const ASSESSMENT_COLUMNS = [...ASSESSMENT_COLUMNS_M02, ...ASSESSMENT_COLUMNS_M04];
+// Missão 06: motor de correção, notas, divulgação e totais por tentativa e por aluno.
+export const ASSESSMENT_COLUMNS_M06 = [
+ ["avaliacoes", "politica_nota", "TEXT NOT NULL DEFAULT 'MAIOR' CHECK(politica_nota IN ('MAIOR','ULTIMA','MEDIA'))"],
+ ["avaliacoes", "divulgacao_modo", "TEXT CHECK(divulgacao_modo IS NULL OR divulgacao_modo IN ('AUTOMATICA','MANUAL','AGENDADA'))"],
+ ["avaliacoes", "divulgacao_em", "TEXT"],
+ ["avaliacoes", "resultado_publicado_por", "TEXT"],
+ ["avaliacoes", "exibir_respostas_aluno", "INTEGER NOT NULL DEFAULT 1 CHECK(exibir_respostas_aluno IN (0,1))"],
+ ["avaliacoes", "exibir_explicacoes", "INTEGER NOT NULL DEFAULT 0 CHECK(exibir_explicacoes IN (0,1))"],
+ ["avaliacoes", "exibir_referencias", "INTEGER NOT NULL DEFAULT 1 CHECK(exibir_referencias IN (0,1))"],
+ ["avaliacoes", "exibir_situacao", "INTEGER NOT NULL DEFAULT 1 CHECK(exibir_situacao IN (0,1))"],
+ ["avaliacao_tentativas", "correcao_status", "TEXT CHECK(correcao_status IS NULL OR correcao_status IN ('PENDENTE','CONCLUIDA'))"],
+ ["avaliacao_tentativas", "corrigida_em", "TEXT"],
+ ["avaliacao_tentativas", "pontuacao_maxima", "REAL"],
+ ["avaliacao_tentativas", "percentual", "REAL"],
+ ["avaliacao_tentativas", "acertos", "INTEGER"],
+ ["avaliacao_tentativas", "erros", "INTEGER"],
+ ["avaliacao_tentativas", "nao_respondidas", "INTEGER"],
+ ["avaliacao_tentativas", "parciais", "INTEGER"],
+ ["avaliacao_tentativas", "pendentes", "INTEGER"],
+ ["avaliacao_tentativas", "anuladas", "INTEGER"],
+ ["avaliacao_resultados", "pontuacao_maxima", "REAL"],
+ ["avaliacao_resultados", "percentual", "REAL"],
+ ["avaliacao_resultados", "politica_nota", "TEXT"],
+ ["avaliacao_resultados", "tentativas", "INTEGER"]
+];
+
+export const ASSESSMENT_COLUMNS = [...ASSESSMENT_COLUMNS_M02, ...ASSESSMENT_COLUMNS_M04, ...ASSESSMENT_COLUMNS_M06];
 const addColumn = ([table, column, definition]) => "ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition;
 export const ASSESSMENT_COLUMN_STATEMENTS = ASSESSMENT_COLUMNS_M02.map(addColumn);
 export const ASSESSMENT_COLUMN_STATEMENTS_M04 = ASSESSMENT_COLUMNS_M04.map(addColumn);
+export const ASSESSMENT_COLUMN_STATEMENTS_M06 = ASSESSMENT_COLUMNS_M06.map(addColumn);
 
 export const ASSESSMENT_INDEXES_M02 = [
  "CREATE INDEX IF NOT EXISTS idx_avaliacao_questoes_banco_lista ON avaliacao_questoes(igreja_id,no_banco,arquivada_em,updated_at)",
@@ -346,6 +373,88 @@ export const ASSESSMENT_LIFECYCLE_SCHEMA = [
 "CREATE INDEX IF NOT EXISTS idx_avaliacoes_publicacao ON avaliacoes(igreja_id,status,libera_em)"
 ];
 
+// Missão 06: correção por questão de cada tentativa, histórico imutável de correções e anulações.
+// As respostas entregues ficam imutáveis no próprio banco (gatilhos). O gabarito publicado nunca é alterado:
+// anulações são registradas à parte e aplicadas sobre os itens de correção.
+// Versionada em d1/migrations/0019_avaliacoes_correcao.sql.
+export const ASSESSMENT_GRADING_SCHEMA = [
+`CREATE TABLE IF NOT EXISTS avaliacao_correcao_itens (
+ id TEXT PRIMARY KEY NOT NULL,
+ igreja_id TEXT NOT NULL,
+ avaliacao_id TEXT NOT NULL,
+ tentativa_id TEXT NOT NULL,
+ pessoa_id TEXT NOT NULL,
+ questao_id TEXT NOT NULL,
+ numero INTEGER NOT NULL CHECK(numero>=1),
+ tipo TEXT NOT NULL,
+ maximo_cent INTEGER NOT NULL CHECK(maximo_cent>=0),
+ pontuacao_cent INTEGER CHECK(pontuacao_cent IS NULL OR (pontuacao_cent>=0 AND pontuacao_cent<=maximo_cent)),
+ automatica_cent INTEGER CHECK(automatica_cent IS NULL OR (automatica_cent>=0 AND automatica_cent<=maximo_cent)),
+ situacao TEXT NOT NULL CHECK(situacao IN ('CORRETA','INCORRETA','PARCIAL','EM_BRANCO','PENDENTE','ANULADA')),
+ origem TEXT NOT NULL CHECK(origem IN ('AUTOMATICA','MANUAL','ANULACAO')),
+ considerada INTEGER NOT NULL DEFAULT 1 CHECK(considerada IN (0,1)),
+ feedback TEXT CHECK(feedback IS NULL OR length(feedback)<=5000),
+ corretor_id TEXT,
+ corrigida_em TEXT,
+ anulacao_id TEXT,
+ versao INTEGER NOT NULL DEFAULT 1 CHECK(versao>=1),
+ operacao_id TEXT,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ UNIQUE(igreja_id,id),
+ UNIQUE(tentativa_id,questao_id),
+ CHECK(situacao='PENDENTE' OR pontuacao_cent IS NOT NULL),
+ FOREIGN KEY (igreja_id,avaliacao_id) REFERENCES avaliacoes(igreja_id,id),
+ FOREIGN KEY (igreja_id,tentativa_id) REFERENCES avaliacao_tentativas(igreja_id,id),
+ FOREIGN KEY (igreja_id,pessoa_id) REFERENCES pessoas(igreja_id,id)
+)`,
+"CREATE INDEX IF NOT EXISTS idx_avaliacao_correcao_itens_avaliacao ON avaliacao_correcao_itens(igreja_id,avaliacao_id,situacao)",
+"CREATE INDEX IF NOT EXISTS idx_avaliacao_correcao_itens_questao ON avaliacao_correcao_itens(igreja_id,avaliacao_id,questao_id)",
+`CREATE TABLE IF NOT EXISTS avaliacao_correcao_historico (
+ id TEXT PRIMARY KEY NOT NULL,
+ igreja_id TEXT NOT NULL,
+ avaliacao_id TEXT NOT NULL,
+ tentativa_id TEXT NOT NULL,
+ questao_id TEXT NOT NULL,
+ tipo TEXT NOT NULL CHECK(tipo IN ('AUTOMATICA','MANUAL','REVISAO','FEEDBACK','ANULACAO')),
+ pontuacao_anterior_cent INTEGER,
+ pontuacao_nova_cent INTEGER,
+ situacao_anterior TEXT,
+ situacao_nova TEXT,
+ feedback_anterior TEXT,
+ feedback_novo TEXT,
+ justificativa TEXT CHECK(justificativa IS NULL OR length(justificativa)<=1000),
+ autor_id TEXT,
+ created_at TEXT NOT NULL,
+ FOREIGN KEY (igreja_id,tentativa_id) REFERENCES avaliacao_tentativas(igreja_id,id)
+)`,
+"CREATE INDEX IF NOT EXISTS idx_avaliacao_correcao_historico_tentativa ON avaliacao_correcao_historico(igreja_id,tentativa_id,created_at)",
+"CREATE TRIGGER IF NOT EXISTS trg_avaliacao_correcao_historico_sem_update BEFORE UPDATE ON avaliacao_correcao_historico BEGIN SELECT RAISE(ABORT,'historico de correcao e imutavel'); END",
+"CREATE TRIGGER IF NOT EXISTS trg_avaliacao_correcao_historico_sem_delete BEFORE DELETE ON avaliacao_correcao_historico BEGIN SELECT RAISE(ABORT,'historico de correcao e imutavel'); END",
+`CREATE TABLE IF NOT EXISTS avaliacao_anulacoes (
+ id TEXT PRIMARY KEY NOT NULL,
+ igreja_id TEXT NOT NULL,
+ avaliacao_id TEXT NOT NULL,
+ versao_publicada_id TEXT NOT NULL,
+ questao_id TEXT NOT NULL,
+ politica TEXT NOT NULL CHECK(politica IN ('PONTUACAO_INTEGRAL','DESCONSIDERAR')),
+ justificativa TEXT NOT NULL CHECK(length(justificativa) BETWEEN 10 AND 1000),
+ resumo_json TEXT NOT NULL DEFAULT '{}',
+ autor_id TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ UNIQUE(igreja_id,id),
+ UNIQUE(avaliacao_id,versao_publicada_id,questao_id),
+ FOREIGN KEY (igreja_id,avaliacao_id) REFERENCES avaliacoes(igreja_id,id),
+ FOREIGN KEY (igreja_id,autor_id) REFERENCES pessoas(igreja_id,id)
+)`,
+"CREATE TRIGGER IF NOT EXISTS trg_avaliacao_anulacoes_sem_update BEFORE UPDATE ON avaliacao_anulacoes BEGIN SELECT RAISE(ABORT,'anulacao e imutavel'); END",
+"CREATE TRIGGER IF NOT EXISTS trg_avaliacao_anulacoes_sem_delete BEFORE DELETE ON avaliacao_anulacoes BEGIN SELECT RAISE(ABORT,'anulacao e imutavel'); END",
+"CREATE TRIGGER IF NOT EXISTS trg_avaliacao_respostas_entregues_sem_insert BEFORE INSERT ON avaliacao_respostas WHEN EXISTS (SELECT 1 FROM avaliacao_tentativas t WHERE t.id=NEW.tentativa_id AND t.status<>'EM_ANDAMENTO') BEGIN SELECT RAISE(ABORT,'resposta entregue e imutavel'); END",
+"CREATE TRIGGER IF NOT EXISTS trg_avaliacao_respostas_entregues_sem_update BEFORE UPDATE ON avaliacao_respostas WHEN EXISTS (SELECT 1 FROM avaliacao_tentativas t WHERE t.id=OLD.tentativa_id AND t.status<>'EM_ANDAMENTO') BEGIN SELECT RAISE(ABORT,'resposta entregue e imutavel'); END",
+"CREATE TRIGGER IF NOT EXISTS trg_avaliacao_respostas_entregues_sem_delete BEFORE DELETE ON avaliacao_respostas WHEN EXISTS (SELECT 1 FROM avaliacao_tentativas t WHERE t.id=OLD.tentativa_id AND t.status<>'EM_ANDAMENTO') BEGIN SELECT RAISE(ABORT,'resposta entregue e imutavel'); END",
+"CREATE INDEX IF NOT EXISTS idx_avaliacao_tentativas_correcao ON avaliacao_tentativas(igreja_id,status,correcao_status)"
+];
+
 let ready = false;
 
 async function ensureColumns(env) {
@@ -360,7 +469,7 @@ async function ensureColumns(env) {
   try { await env.DB.prepare("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition).run(); }
   catch (e) { if (!/duplicate column/i.test(String(e?.message))) throw e; } // outra instância já adicionou
  }
- await env.DB.batch([...ASSESSMENT_INDEXES_M02, ...ASSESSMENT_IMPORT_SCHEMA, ...ASSESSMENT_LIFECYCLE_SCHEMA].map(sql => env.DB.prepare(sql)));
+ await env.DB.batch([...ASSESSMENT_INDEXES_M02, ...ASSESSMENT_IMPORT_SCHEMA, ...ASSESSMENT_LIFECYCLE_SCHEMA, ...ASSESSMENT_GRADING_SCHEMA].map(sql => env.DB.prepare(sql)));
 }
 
 export async function ensureAssessmentSchema(env) {

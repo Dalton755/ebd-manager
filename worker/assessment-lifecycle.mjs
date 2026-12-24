@@ -305,8 +305,8 @@ async function duplicate(env, actor, scope, id, req, createFrom) {
  const row = found.row, church = actor.igreja_id;
  const participantes = await participantsOf(env, church, id);
  const body = {
-  ...Object.fromEntries(["descricao", "instrucoes", "congregacao_id", "trimestre_id", "aula_id", "duracao_minutos", "tentativas_max", "pontuacao_maxima", "nota_minima", "exibicao_resultado", "publico_modo"].map(k => [k, row[k]])),
-  ...Object.fromEntries(["embaralhar_questoes", "embaralhar_alternativas", "permite_biblia", "permite_voltar", "permite_revisar", "exigir_todas", "exibir_nota", "exibir_respostas", "exibir_comentarios", "exibir_ranking"].map(k => [k, Number(row[k]) === 1])),
+  ...Object.fromEntries(["descricao", "instrucoes", "congregacao_id", "trimestre_id", "aula_id", "duracao_minutos", "tentativas_max", "pontuacao_maxima", "nota_minima", "exibicao_resultado", "publico_modo", "politica_nota"].map(k => [k, row[k] ?? (k === "politica_nota" ? "MAIOR" : row[k])])),
+  ...Object.fromEntries(["embaralhar_questoes", "embaralhar_alternativas", "permite_biblia", "permite_voltar", "permite_revisar", "exigir_todas", "exibir_nota", "exibir_respostas", "exibir_comentarios", "exibir_ranking", "exibir_respostas_aluno", "exibir_explicacoes", "exibir_referencias", "exibir_situacao"].map(k => [k, Number(row[k]) === 1])),
   titulo: ("Cópia de " + row.titulo).slice(0, 200), modo_liberacao: "MANUAL", libera_em: null, encerra_em: null,
   classes: found.ids, alunos: participantes.alunos.map(p => p.id), exclusoes: participantes.exclusoes.map(p => p.id)
  };
