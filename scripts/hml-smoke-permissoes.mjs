@@ -194,6 +194,44 @@ try {
  const after = await call("prof", "GET", P);
  check("encerramento manual registrado", closed.status === 200 && after.body.situacao === "ENCERRADA" && after.body.encerramento_modo === "MANUAL", "HTTP " + closed.status);
  await call("prof", "POST", P + "/arquivar", {versao: after.body.versao});
+ // Missão 06: correção automática, central de correção, divulgação manual e proteção do resultado
+ const gNew = await call("prof", "POST", "/api/avaliacoes", {...input, titulo: "Correção automática (teste)", encerra_em: later(120), exibicao_resultado: "MANUAL"}, {"Idempotency-Key": "smoke-m06-" + Date.now()});
+ const G = "/api/avaliacoes/" + gNew.body.id;
+ await call("prof", "POST", G + "/questoes", mc);
+ await call("prof", "POST", G + "/questoes", {tipo: "DISCURSIVA", enunciado: "Explique Gênesis 6 (teste automático).", resposta_esperada: "Resposta modelo (teste)."});
+ const gDraft = await call("prof", "GET", G);
+ const gPub = await call("prof", "POST", G + "/publicar", {versao: gDraft.body.versao, confirmacao: true});
+ const gStart = await call("aluno", "POST", G + "/iniciar", {confirmacao: true, anterior_id: null});
+ const gAttempt = gStart.body.tentativa;
+ check("aluno inicia a avaliação publicada para correção", gPub.status === 200 && [200, 201].includes(gStart.status) && gAttempt?.questoes?.length === 2, "HTTP " + gPub.status + "/" + gStart.status);
+ if (gAttempt?.questoes) {
+  for (const qq of gAttempt.questoes) {
+   const resposta = qq.tipo === "MULTIPLA_UMA" ? qq.alternativas.find(a => a.texto === "Noé")?.id : "Noé obedeceu a Deus (teste).";
+   await call("aluno", "PUT", G + "/respostas", {tentativa_id: gAttempt.id, questao_id: qq.id, resposta, sequencia_cliente: 1, marcada_revisao: false});
+  }
+  const gFin = await call("aluno", "POST", G + "/finalizar", {tentativa_id: gAttempt.id, confirmacao: true});
+  const gView = await call("prof", "GET", "/api/avaliacoes/correcoes/" + gAttempt.id);
+  const byTipo = Object.fromEntries((gView.body.questoes ?? []).map(x => [x.tipo, x]));
+  check("entrega corrigida no servidor: objetiva automática, discursiva pendente", gFin.status === 200 && gView.status === 200 && byTipo.MULTIPLA_UMA?.correcao?.situacao === "CORRETA" && byTipo.DISCURSIVA?.correcao?.situacao === "PENDENTE" && gView.body.tentativa?.correcao_status === "PENDENTE", "HTTP " + gFin.status + "/" + gView.status);
+  const gDash = await call("prof", "GET", "/api/avaliacoes/correcoes?avaliacao_id=" + gNew.body.id);
+  check("central de correção lista a entrega pendente", gDash.status === 200 && gDash.body.itens?.some(i => i.tentativa_id === gAttempt.id && i.correcao_status === "PENDENTE") && gDash.body.indicadores?.pendentes >= 1);
+  const early = await call("aluno", "GET", G + "/resultado");
+  check("resultado e gabarito não vazam antes da correção e da divulgação", early.status === 200 && early.body.divulgado === false && !/Noé|"correta"|"nota":\d|Resposta modelo/.test(JSON.stringify(early.body)));
+  check("aluno, outra classe e outra igreja não acessam a correção", (await call("aluno", "GET", "/api/avaliacoes/correcoes")).status === 403 && (await call("aluno2", "GET", G + "/resultado")).status === 404 && (await call("adminB", "GET", "/api/avaliacoes/correcoes/" + gAttempt.id)).status === 404);
+  const disc = byTipo.DISCURSIVA;
+  const tooHigh = await call("prof", "PUT", "/api/avaliacoes/correcoes/" + gAttempt.id + "/questoes/" + disc?.id, {versao: disc?.correcao?.versao, pontuacao: (disc?.pontuacao ?? 0) + 1});
+  const graded = await call("prof", "PUT", "/api/avaliacoes/correcoes/" + gAttempt.id + "/questoes/" + disc?.id, {versao: disc?.correcao?.versao, pontuacao: disc?.pontuacao, feedback: "Muito bem (teste)."});
+  check("correção manual respeita o máximo e conclui a nota", tooHigh.status === 400 && graded.status === 200 && graded.body.tentativa?.correcao_status === "CONCLUIDA" && graded.body.tentativa?.aprovado === 1, "HTTP " + tooHigh.status + "/" + graded.status);
+  const mcItem = graded.body.questoes?.find(x => x.tipo === "MULTIPLA_UMA");
+  check("revisão de nota exige justificativa", (await call("prof", "PUT", "/api/avaliacoes/correcoes/" + gAttempt.id + "/questoes/" + mcItem?.id, {versao: mcItem?.correcao?.versao, pontuacao: 0})).status === 400);
+  const hidden = await call("aluno", "GET", G + "/resultado");
+  const gRes = await call("prof", "GET", G + "/resultados");
+  const gDiv = await call("prof", "POST", G + "/divulgar", {versao: gRes.body.avaliacao?.versao, confirmacao: true});
+  const shown = await call("aluno", "GET", G + "/resultado");
+  check("divulgação manual: oculto até divulgar, depois nota e feedback sem gabarito", hidden.body.divulgado === false && gDiv.status === 200 && shown.body.divulgado === true && shown.body.resultado?.nota === gView.body.avaliacao?.escala && !/"correta"|Resposta modelo/.test(JSON.stringify(shown.body)), "HTTP " + gDiv.status);
+ }
+ const gLive = await call("prof", "GET", G);
+ if (gLive.body.situacao === "DISPONIVEL") await call("prof", "POST", G + "/encerrar", {versao: gLive.body.versao, confirmacao: true});
  check("sem sessão a API responde 401", (await fetch(target + "/api/avaliacoes")).status === 401);
  check("origem estranha é recusada", (await call("admin", "POST", "/api/avaliacoes", input, {Origin: "https://malicioso.example"})).status === 403);
 

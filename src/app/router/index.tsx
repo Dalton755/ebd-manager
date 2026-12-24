@@ -61,6 +61,10 @@ import { AssessmentsHomePage } from "@/modules/assessments/pages/AssessmentsHome
 import { AssessmentListPage } from "@/modules/assessments/pages/AssessmentListPage";
 import { AssessmentFormPage } from "@/modules/assessments/pages/AssessmentFormPage";
 import { AssessmentPublishPage } from "@/modules/assessments/pages/AssessmentPublishPage";
+import { GradingDashboardPage } from "@/modules/assessments/pages/GradingDashboardPage";
+import { GradingAttemptPage } from "@/modules/assessments/pages/GradingAttemptPage";
+import { AssessmentResultsPage } from "@/modules/assessments/pages/AssessmentResultsPage";
+import { StudentResultPage, StudentResultsListPage } from "@/modules/assessments/pages/StudentResultsPages";
 import { AssessmentDetailPage } from "@/modules/assessments/pages/AssessmentDetailPage";
 import { QuestionBankPage } from "@/modules/assessments/pages/QuestionBankPage";
 import { QuestionEditorPage } from "@/modules/assessments/pages/QuestionEditorPage";
@@ -668,6 +672,26 @@ export const router = createBrowserRouter([
             {
                 path: "avaliacoes/:id/publicar",
                 element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><AssessmentPublishPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/correcoes",
+                element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><GradingDashboardPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/correcoes/:tid",
+                element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><GradingAttemptPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/resultados",
+                element: <PermissionRoute permission="VER_AVALIACOES"><StudentResultsListPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/:id/resultados",
+                element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><AssessmentResultsPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/:id/resultado",
+                element: <PermissionRoute permission="VER_AVALIACOES"><StudentResultPage /></PermissionRoute>,
             },
             {
                 path: "avaliacoes/:id",

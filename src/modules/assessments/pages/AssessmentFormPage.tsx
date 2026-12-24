@@ -19,6 +19,7 @@ const EMPTY: AssessmentSettings = {
   pontuacao_maxima: 10, nota_minima: 6, embaralhar_questoes: false, embaralhar_alternativas: false,
   exibicao_resultado: "APOS_ENCERRAMENTO", permite_biblia: true, publico_modo: "CLASSES", permite_voltar: true,
   permite_revisar: true, exigir_todas: false, exibir_nota: true, exibir_respostas: false, exibir_comentarios: true, exibir_ranking: false,
+  politica_nota: "MAIOR", exibir_respostas_aluno: true, exibir_explicacoes: false, exibir_referencias: true, exibir_situacao: true,
 };
 
 const RESULT_OPTIONS: Array<{ value: ResultMode; label: string; hint: string }> = [
@@ -53,7 +54,7 @@ export function AssessmentFormPage() {
         const a = data as Assessment;
         if (!("pode_editar" in a) || !a.pode_editar) throw new Error("Você não possui permissão para editar esta avaliação.");
         if (a.situacao !== "RASCUNHO") throw new Error("Somente rascunhos podem ser editados. Para alterar uma avaliação agendada, cancele o agendamento primeiro.");
-        setForm(Object.fromEntries(Object.keys(EMPTY).map(k => [k, a[k as keyof AssessmentSettings]])) as AssessmentSettings);
+        setForm(Object.fromEntries(Object.keys(EMPTY).map(k => [k, a[k as keyof AssessmentSettings] ?? EMPTY[k as keyof AssessmentSettings]])) as AssessmentSettings);
         setClasses(a.classes.map(c => c.id));
         setAlunos((a.alunos ?? []).map(p => p.id));
         setExclusoes((a.exclusoes ?? []).map(p => p.id));
@@ -292,6 +293,15 @@ export function AssessmentFormPage() {
               <input type="number" inputMode="decimal" min={0} step="0.01" className={inputClass} value={form.nota_minima} onChange={e => set("nota_minima", Number(e.target.value))} />
             </Field>
           </div>
+          {form.tentativas_max > 1 && (
+            <Field label="Nota considerada entre as tentativas" hint="Todas as tentativas ficam guardadas no histórico do aluno.">
+              <select className={inputClass} value={form.politica_nota} onChange={e => set("politica_nota", e.target.value as AssessmentSettings["politica_nota"])}>
+                <option value="MAIOR">Maior nota</option>
+                <option value="ULTIMA">Última tentativa</option>
+                <option value="MEDIA">Média das tentativas</option>
+              </select>
+            </Field>
+          )}
           <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
             <Toggle label="Permitir consulta bíblica" hint="Controla o leitor bíblico do EBD Manager; não impede consultas externas no aparelho." checked={form.permite_biblia} onChange={v => set("permite_biblia", v)} />
             <Toggle label="Embaralhar questões" checked={form.embaralhar_questoes} onChange={v => set("embaralhar_questoes", v)} />
@@ -316,11 +326,15 @@ export function AssessmentFormPage() {
           </fieldset>
           <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
             <Toggle label="Exibir nota" checked={form.exibir_nota} onChange={v => set("exibir_nota", v)} />
-            <Toggle label="Exibir respostas corretas" checked={form.exibir_respostas} onChange={v => set("exibir_respostas", v)} />
+            <Toggle label="Exibir situação de aprovação" checked={form.exibir_situacao} onChange={v => set("exibir_situacao", v)} />
+            <Toggle label="Exibir as respostas do aluno" checked={form.exibir_respostas_aluno} onChange={v => set("exibir_respostas_aluno", v)} />
+            <Toggle label="Exibir respostas corretas" hint="O gabarito só aparece depois do encerramento da avaliação." checked={form.exibir_respostas} onChange={v => set("exibir_respostas", v)} />
             <Toggle label="Exibir comentários da correção" checked={form.exibir_comentarios} onChange={v => set("exibir_comentarios", v)} />
+            <Toggle label="Exibir explicações das questões" hint="Também só depois do encerramento." checked={form.exibir_explicacoes} onChange={v => set("exibir_explicacoes", v)} />
+            <Toggle label="Exibir referências bíblicas" checked={form.exibir_referencias} onChange={v => set("exibir_referencias", v)} />
             <Toggle label="Exibir classificação no ranking" checked={form.exibir_ranking} onChange={v => set("exibir_ranking", v)} />
           </div>
-          <p className="text-xs text-slate-500">A correção e o ranking chegam nas próximas etapas; estas escolhas já ficam gravadas na versão publicada.</p>
+          <p className="text-xs text-slate-500">Depois da publicação, o modo de divulgação e estas opções podem ser ajustados em Resultados e divulgação. O ranking chega em uma próxima etapa.</p>
         </Section>
       </div>
 

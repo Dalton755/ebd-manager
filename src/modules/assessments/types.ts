@@ -68,6 +68,12 @@ export type AssessmentSettings = {
   exibir_respostas: boolean;
   exibir_comentarios: boolean;
   exibir_ranking: boolean;
+  // Missão 06
+  politica_nota: "MAIOR" | "ULTIMA" | "MEDIA";
+  exibir_respostas_aluno: boolean;
+  exibir_explicacoes: boolean;
+  exibir_referencias: boolean;
+  exibir_situacao: boolean;
 };
 
 export type Assessment = AssessmentSettings & {

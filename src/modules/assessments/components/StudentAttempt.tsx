@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import type {StudentAssessment,QuestionType} from "../types";
+import {Link} from "react-router-dom";
 import {BibleReferenceChips} from "./BibleReference";
 type Answer=string|string[]|null;
 type Question={id:string;tipo:QuestionType;enunciado:string;pontuacao:number;obrigatoria:number|boolean;referencia_biblica?:string;lacunas?:number;alternativas:{id:string;texto:string}[]};
@@ -67,7 +68,7 @@ export function StudentAttempt({data}:{data:StudentAssessment}){
   {error&&<div role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}<div className="mt-2 flex flex-wrap gap-2">{isOpen&&<button className={secondary} onClick={()=>void flush()}>Tentar salvar novamente</button>}<button className={secondary} disabled={saving} onClick={()=>{if(!Object.keys(pending.current).length||window.confirm("Descartar alterações não sincronizadas?"))void refresh();}}>Recarregar</button></div></div>}
   {!view&&!error&&<p>Carregando tentativa…</p>}
   {view&&!isOpen&&<>
-   {t&&<div role="status" className="rounded-xl bg-slate-100 p-4"><h2 className="font-bold">{t.status==="EXPIRADA"?"Tempo encerrado":t.status==="ANULADA"?"Tentativa anulada":"Avaliação enviada"}</h2><p className="text-sm">Tentativa {t.numero}. Aguarde a divulgação do resultado.</p>{t.finalizada_em&&<p className="text-sm">Finalizada em {new Date(t.finalizada_em).toLocaleString("pt-BR")}</p>}</div>}
+   {t&&<div role="status" className="rounded-xl bg-slate-100 p-4"><h2 className="font-bold">{t.status==="EXPIRADA"?"Tempo encerrado":t.status==="ANULADA"?"Tentativa anulada":"Avaliação enviada"}</h2><p className="text-sm">Tentativa {t.numero}. Aguarde a divulgação do resultado.</p>{t.status!=="ANULADA"&&<Link to={"/avaliacoes/"+data.id+"/resultado"} className="mt-2 inline-flex min-h-11 items-center font-semibold text-blue-700 hover:underline">Acompanhar resultado</Link>}{t.finalizada_em&&<p className="text-sm">Finalizada em {new Date(t.finalizada_em).toLocaleString("pt-BR")}</p>}</div>}
    {view.pode_iniciar?<button className={primary+" w-full"} disabled={busy} onClick={()=>setConfirm("start")}>{t?"Iniciar nova tentativa":"Iniciar avaliação"}</button>:<p className="text-sm text-slate-600">Não há nova tentativa disponível no momento.</p>}
    {confirm==="start"&&<div className="space-y-2 rounded-xl border p-4"><p>O tempo começa ao confirmar e não para se você fechar a página. Deseja iniciar?</p><div className="flex flex-wrap gap-2"><button className={primary} disabled={busy} onClick={()=>void act("iniciar",{confirmacao:true,anterior_id:t?.id??null})}>Confirmar início</button><button className={secondary} onClick={()=>setConfirm(null)}>Cancelar</button></div></div>}
   </>}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import {
-  ArrowLeft, BookOpen, CalendarClock, Clock, Eye, Fingerprint, History, ListChecks, RefreshCcw, Send, ShieldCheck, Shuffle, Target, Trophy, User, Users,
+  ArrowLeft, BarChart3, BookOpen, CalendarClock, Clock, Eye, Fingerprint, History, ListChecks, PenLine, RefreshCcw, Send, ShieldCheck, Shuffle, Target, Trophy, User, Users,
 } from "lucide-react";
 import { AssessmentService } from "../services/AssessmentService";
 import type { Assessment, AssessmentEvent, StudentAssessment } from "../types";
@@ -104,6 +104,12 @@ function ManagerView({ data, reload }: { data: Assessment; reload: () => void })
         <Stat icon={Clock} label="Duração" value={formatDuration(data.duracao_minutos)} />
       </div>
 
+      {data.versao_publicada && (
+        <nav aria-label="Correção e resultados" className="flex flex-wrap gap-2">
+          <Link to={"/avaliacoes/correcoes?avaliacao_id=" + data.id} className="inline-flex h-11 items-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"><PenLine size={16} aria-hidden /> Corrigir entregas</Link>
+          <Link to={"/avaliacoes/" + data.id + "/resultados"} className="inline-flex h-11 items-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"><BarChart3 size={16} aria-hidden /> Resultados e divulgação</Link>
+        </nav>
+      )}
       {data.versao_publicada && (
         <section className="flex gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 text-sm text-emerald-900">
           <Fingerprint className="h-5 w-5 shrink-0" aria-hidden />

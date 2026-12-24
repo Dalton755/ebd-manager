@@ -12,7 +12,7 @@ import { formatInZone } from "../timezone";
 import { useAssessmentScope } from "../useAssessmentScope";
 
 // Missões já entregues: os demais itens aparecem identificados como "Em breve".
-export const DELIVERED_MISSION = 5;
+export const DELIVERED_MISSION = 6;
 
 const CARDS: Record<MenuKey, { icon: LucideIcon; to: string; staff: string; student?: string; tone: string; staffTitle?: string }> = {
   nova: { icon: FilePlus2, to: "/avaliacoes/nova", staff: "Crie uma avaliação e defina classes, prazos e regras.", tone: "from-blue-600 to-indigo-600 text-white" },
@@ -21,8 +21,8 @@ const CARDS: Record<MenuKey, { icon: LucideIcon; to: string; staff: string; stud
   disponiveis: { icon: ClipboardList, to: "/avaliacoes/lista/disponiveis", staffTitle: "Gerenciar avaliações", staff: "Publique, agende, libere, encerre e consulte o histórico.", student: "Disponíveis, próximas e encerradas.", tone: "bg-emerald-50 text-emerald-700" },
   calendario: { icon: CalendarDays, to: "/avaliacoes/lista/calendario", staff: "Liberações e encerramentos do mês.", student: "Datas das suas avaliações.", tone: "bg-indigo-50 text-indigo-700" },
   andamento: { icon: PlayCircle, to: "/avaliacoes/lista/andamento", staff: "Acompanhe quem já iniciou e quem concluiu.", student: "Retome uma avaliação iniciada.", tone: "bg-amber-50 text-amber-700" },
-  correcoes: { icon: PenLine, to: "/avaliacoes/correcoes", staff: "Respostas discursivas aguardando sua correção.", tone: "bg-rose-50 text-rose-700" },
-  resultados: { icon: BarChart3, to: "/avaliacoes/resultados", staff: "Médias, participação e desempenho por questão.", student: "Suas notas, quando liberadas pelo professor.", tone: "bg-cyan-50 text-cyan-700" },
+  correcoes: { icon: PenLine, to: "/avaliacoes/correcoes", staffTitle: "Central de correção", staff: "Corrija discursivas, revise notas e acompanhe a divulgação.", tone: "bg-rose-50 text-rose-700" },
+  resultados: { icon: BarChart3, to: "/avaliacoes/resultados", staff: "Resultados corrigidos, aprovação e médias de aproveitamento.", student: "Suas notas e o retorno do professor, quando divulgados.", tone: "bg-cyan-50 text-cyan-700" },
   ranking: { icon: Trophy, to: "/avaliacoes/ranking", staff: "Classificação por avaliação, classe, trimestre e ano.", tone: "bg-yellow-50 text-yellow-700" },
   historico: { icon: History, to: "/avaliacoes/lista/historico", staff: "Avaliações encerradas, canceladas e arquivadas.", student: "Avaliações encerradas.", tone: "bg-slate-100 text-slate-700" },
 };
