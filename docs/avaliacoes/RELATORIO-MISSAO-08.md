@@ -170,7 +170,7 @@ Estados da fila: PENDENTE, PROCESSANDO, ENVIADA, FALHA, CANCELADA e IGNORADA. Ca
 
 ## 8. Testes
 
-- `npm test`: 188 de 188 testes passando (Node `--test`, D1 simulado com node:sqlite).
+- `npm test`: 188 de 188 (mais o caso do primeiro disparo dentro do teste de retroativos) testes passando (Node `--test`, D1 simulado com node:sqlite).
 - `tsc -b`: sem erros. `npm run build`: concluído. `eslint .`: 189 problemas, iguais à linha de base anterior, sem problemas novos nos arquivos desta missão.
 
 Os 24 itens pedidos estão em `tests/assessment-automation.test.mjs`:
@@ -222,11 +222,18 @@ Smoke do primeiro deploy (`4757cfa`): a avaliação foi agendada para 75 s depoi
 - A última execução foi `CRON`, `CONCLUIDA`, com 1.063 ms.
 - A chave VAPID exclusiva da homologação foi criada (valor não exibido).
 
-Nesse primeiro deploy, o primeiro disparo do Cron aconteceu depois do horário de liberação. Pela regra "sem retroativo", o aviso não saiu. A regra foi ajustada no commit `dc3f3c2`: uma avaliação liberada pelo próprio motor é avisada, e as liberadas antes da ativação continuam sem aviso. Esse caso tem teste. O resultado do segundo deploy está na seção 10.
+Nesse primeiro deploy, o primeiro disparo do Cron aconteceu depois do horário de liberação. Pela regra "sem retroativo", o aviso não saiu. A regra foi ajustada no commit `dc3f3c2`: uma avaliação liberada pelo próprio motor é avisada, e as liberadas antes da ativação continuam sem aviso. Esse caso tem teste.
+
+Deploy final (`75cfda4`), workflow concluído com sucesso e smoke com **85 de 85 verificações aprovadas**:
+- Cron sem usuários: `{"segundos":133,"status":"LIBERADA","origem":"AUTOMACAO","fila":1,"processadas":1,"entregues":1}`.
+- O aluno recebeu "Nova avaliação disponível" com o texto e o link previstos. O aluno de outra classe não recebeu.
+- Última execução: `CRON`, `CONCLUIDA`. Atraso do disparo de 0,5 s; duração entre 0,7 e 2,8 s.
+- Health: revisão `avaliacoes-m08`, automações habilitadas, Push configurado com a chave VAPID da homologação (preservada entre deploys).
+- Regressões M01 a M07 do smoke continuam aprovadas.
 
 ## 10. Publicação e commit final
 
-- Commits: `4757cfa` (missão) e `dc3f3c2` (ajuste do primeiro disparo e do smoke).
+- Commits: `4757cfa` (missão), `dc3f3c2` (ajuste do primeiro disparo) e `75cfda4` (smoke e relatório). **Commit final: `75cfda4`.**
 - Publicado somente em `ebd-manager-avaliacoes-hml`, pelo workflow da homologação, com revisão `avaliacoes-m08`.
 
 ## 11. Push real: estados distintos
