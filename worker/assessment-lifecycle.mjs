@@ -26,16 +26,25 @@ const ACTIVE_STUDENT = "p.perfil='ALUNO' AND p.ativo=1 AND p.status='ATIVO'";
 
 // ---------- Horário do servidor ----------
 
-export async function syncSchedules(env, church, now) {
+// Missão 08: público efetivo registrado no encerramento (classe de cada aluno naquele momento), para que transferências
+// posteriores não alterem os indicadores históricos. INSERT OR IGNORE: o primeiro registro prevalece.
+export const audienceSnapshot = (env, church, where, args, now) => env.DB.prepare("INSERT OR IGNORE INTO avaliacao_publico_historico(igreja_id,avaliacao_id,pessoa_id,classe_id,registrado_em) SELECT a.igreja_id,a.id,p.id,p.classe_id,? FROM avaliacoes a JOIN pessoas p ON p.igreja_id=a.igreja_id AND " + ACTIVE_STUDENT
+ + " AND p.classe_id IN (SELECT ac.classe_id FROM avaliacao_classes ac WHERE ac.avaliacao_id=a.id AND ac.igreja_id=a.igreja_id)"
+ + " AND (a.publico_modo<>'ALUNOS' OR EXISTS (SELECT 1 FROM avaliacao_participantes ap WHERE ap.avaliacao_id=a.id AND ap.igreja_id=a.igreja_id AND ap.pessoa_id=p.id AND ap.tipo='INCLUIDO'))"
+ + " AND NOT EXISTS (SELECT 1 FROM avaliacao_participantes ap WHERE ap.avaliacao_id=a.id AND ap.igreja_id=a.igreja_id AND ap.pessoa_id=p.id AND ap.tipo='EXCLUIDO') WHERE " + where).bind(now, ...args);
+
+// `origem`: HORARIO_DO_SERVIDOR quando disparada por uma requisição; AUTOMACAO quando executada pelo Cron (Missão 08).
+export async function syncSchedules(env, church, now, origem = "HORARIO_DO_SERVIDOR") {
  const due = await env.DB.prepare("SELECT COUNT(*) AS n FROM avaliacoes WHERE igreja_id=? AND ((status='AGENDADA' AND libera_em<=?) OR (status='LIBERADA' AND encerra_em IS NOT NULL AND encerra_em<=?))").bind(church, now, now).first();
  if (!Number(due?.n)) return 0;
  const release = "igreja_id=? AND status='AGENDADA' AND libera_em<=?";
  const close = "igreja_id=? AND status='LIBERADA' AND encerra_em IS NOT NULL AND encerra_em<=?";
- const ev = (tipo, field, where) => env.DB.prepare("INSERT INTO avaliacao_eventos(id,igreja_id,avaliacao_id,pessoa_id,tipo,detalhes_json,created_at) SELECT lower(hex(randomblob(16))),igreja_id,id,NULL,'" + tipo + "',json_object('" + field + "'," + field + ",'origem','HORARIO_DO_SERVIDOR'),? FROM avaliacoes WHERE " + where).bind(now, church, now);
+ const ev = (tipo, field, where) => env.DB.prepare("INSERT INTO avaliacao_eventos(id,igreja_id,avaliacao_id,pessoa_id,tipo,detalhes_json,created_at) SELECT lower(hex(randomblob(16))),igreja_id,id,NULL,'" + tipo + "',json_object('" + field + "'," + field + ",'origem','" + (origem === "AUTOMACAO" ? "AUTOMACAO" : "HORARIO_DO_SERVIDOR") + "'),? FROM avaliacoes WHERE " + where).bind(now, church, now);
  // Ordem importa: uma agendada cujo encerramento também já passou é liberada e encerrada na mesma transação.
  await env.DB.batch([
   ev("LIBERADA_AUTOMATICAMENTE", "libera_em", release),
   env.DB.prepare("UPDATE avaliacoes SET status='LIBERADA',liberada_em=libera_em,updated_at=?,versao=versao+1 WHERE " + release).bind(now, church, now),
+  audienceSnapshot(env, church, close.replace("igreja_id=?", "a.igreja_id=?").replace("status=", "a.status=").replace(/encerra_em/g, "a.encerra_em"), [church, now], now),
   ev("ENCERRADA_AUTOMATICAMENTE", "encerra_em", close),
   env.DB.prepare("UPDATE avaliacoes SET status='ENCERRADA',encerrada_em=encerra_em,encerramento_modo='AUTOMATICO',updated_at=?,versao=versao+1 WHERE " + close).bind(now, church, now)
  ]);
@@ -132,7 +141,7 @@ async function settingsRoutes(env, actor, method, req) {
  if (!body || !isValidTimeZone(body.fuso_horario)) return fail("Fuso horário inválido. Use um identificador IANA, como America/Sao_Paulo.", 400);
  const now = new Date().toISOString(), before = await churchTimeZone(env, actor.igreja_id);
  await env.DB.batch([
-  env.DB.prepare("INSERT INTO avaliacao_configuracoes(igreja_id,fuso_horario,atualizado_por,updated_at) VALUES (?,?,?,?) ON CONFLICT(igreja_id) DO UPDATE SET fuso_horario=excluded.fuso_horario,atualizado_por=excluded.atualizado_por,updated_at=excluded.updated_at").bind(actor.igreja_id, body.fuso_horario, actor.id, now),
+  env.DB.prepare("INSERT INTO avaliacao_configuracoes(igreja_id,fuso_horario,ranking_habilitado,atualizado_por,updated_at) VALUES (?,?,0,?,?) ON CONFLICT(igreja_id) DO UPDATE SET fuso_horario=excluded.fuso_horario,atualizado_por=excluded.atualizado_por,updated_at=excluded.updated_at").bind(actor.igreja_id, body.fuso_horario, actor.id, now),
   event(env, actor.igreja_id, null, actor.id, "FUSO_HORARIO_ALTERADO", {antes: before, depois: body.fuso_horario}, now)
  ]);
  return reply({fuso_horario: body.fuso_horario, padrao: DEFAULT_TIME_ZONE, pode_alterar: true});
@@ -282,7 +291,9 @@ async function closeNow(env, actor, scope, id, req) {
  if (bad) return bad;
  if (ctx.body.confirmacao !== true) return fail("Confirme o encerramento.", 400);
  const open = await openAttempts(env, actor.igreja_id, id);
- return runTransition(env, actor, ctx, {sets: "status='ENCERRADA',encerrada_em=?,encerramento_modo='MANUAL'", args: [ctx.now], from: "status='LIBERADA'", tipo: "ENCERRADA_MANUALMENTE", detalhes: {encerra_em_previsto: ctx.found.row.encerra_em, tentativas_em_andamento: open}});
+ const done = await runTransition(env, actor, ctx, {sets: "status='ENCERRADA',encerrada_em=?,encerramento_modo='MANUAL'", args: [ctx.now], from: "status='LIBERADA'", tipo: "ENCERRADA_MANUALMENTE", detalhes: {encerra_em_previsto: ctx.found.row.encerra_em, tentativas_em_andamento: open}});
+ if (done.ok) await audienceSnapshot(env, actor.igreja_id, "a.id=? AND a.igreja_id=? AND a.status='ENCERRADA'", [id, actor.igreja_id], ctx.now).run();
+ return done;
 }
 
 async function cancel(env, actor, scope, id, req) {

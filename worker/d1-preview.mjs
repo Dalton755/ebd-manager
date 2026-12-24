@@ -4,6 +4,7 @@ import {dispatchReminders,reminderSettings} from "./reminders-preview.mjs";
 import {pushApi,dispatchPush} from "./push-preview.mjs";
 import { notifications } from "./notifications-preview.mjs";
 import { assessments } from "./assessments-preview.mjs";
+import { runAutomations } from "./assessment-automation.mjs";
 import { maxBytes as importMaxBytes } from "./assessment-imports.mjs";
 import { dashboard } from "./dashboard-preview.mjs";
 import { studentPortal } from "./student-portal-preview.mjs";
@@ -35,12 +36,19 @@ async function pushSetup(request,env){
 }
 
 export default {
-  async scheduled(_event,env,ctx){if(env.KERYGMA_REMINDERS&&new Date(_event.scheduledTime).getUTCMinutes()%5===0)ctx.waitUntil(env.KERYGMA_REMINDERS.run().then(stats=>console.log('kerygma reminders',JSON.stringify({sent:stats.sent,errors:stats.errors.length}))).catch(e=>console.error('kerygma scheduler',e?.name)));ctx.waitUntil(reconcileContributions(env).catch(e=>console.error("contributions",e?.name)));ctx.waitUntil((async()=>{try{await dispatchReminders(env);}catch(e){console.error("reminders",e?.message);}try{await dispatchCampaigns(env);}catch(e){console.error("campaigns",e?.name);}await dispatchPush(env);})());},
+  async scheduled(_event,env,ctx){
+    // Missão 08: motor de automações das avaliações, ligado somente onde AVALIACOES_AUTOMACOES="1" (homologação de avaliações).
+    const automations=env.AVALIACOES_AUTOMACOES==="1";
+    if(automations)ctx.waitUntil(runAutomations(env,{origem:"CRON",agendadaPara:new Date(_event.scheduledTime).toISOString()}).catch(e=>console.error("automacoes",e?.message)));
+    // Homologação: continua sem lembretes de aulas, campanhas e cobranças (como antes da Missão 08).
+    if(env.ENVIRONMENT==="hml")return;
+    if(env.KERYGMA_REMINDERS&&new Date(_event.scheduledTime).getUTCMinutes()%5===0)ctx.waitUntil(env.KERYGMA_REMINDERS.run().then(stats=>console.log('kerygma reminders',JSON.stringify({sent:stats.sent,errors:stats.errors.length}))).catch(e=>console.error('kerygma scheduler',e?.name)));ctx.waitUntil(reconcileContributions(env).catch(e=>console.error("contributions",e?.name)));ctx.waitUntil((async()=>{try{await dispatchReminders(env);}catch(e){console.error("reminders",e?.message);}try{await dispatchCampaigns(env);}catch(e){console.error("campaigns",e?.name);}await dispatchPush(env);})());
+  },
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (pathname === "/api/health") {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
-      if (!env.DB) return json({ environment: "preview", revision: "avaliacoes-m07", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: false, d1_connected: false, migration_complete: false }, 503);
+      if (!env.DB) return json({ environment: "preview", revision: "avaliacoes-m08", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: false, d1_connected: false, migration_complete: false }, 503);
       try {
         const result = await env.DB.prepare("SELECT 1 AS ok").first();
         const connected = result?.ok === 1;
@@ -49,9 +57,11 @@ export default {
         let authStatus, assessmentTables;
         try { authStatus = await authDiagnostics(request, env); } catch (e) { authStatus = { error: e?.name ?? "Error" }; }
         try { assessmentTables = (await env.DB.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name LIKE 'avaliac%'").first())?.n ?? 0; } catch { assessmentTables = null; }
-        return json({ environment: "preview", revision: "avaliacoes-m07", auth: authStatus, assessment_tables: assessmentTables, bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, import_max_bytes: importMaxBytes(env), binding_present: true, d1_connected: connected, migration_complete: false, contributions_schema_ready: financeReady, asaas_api_configured: !!env.ASAAS_API_KEY, asaas_webhook_configured: !!env.ASAAS_WEBHOOK_TOKEN, finance_owner_configured: !!(env.PLATFORM_OWNER_EMAIL||env.BIBLE_METRICS_ADMIN_EMAIL) }, connected ? 200 : 503);
+        let automations = null;
+        try { const last = await env.DB.prepare("SELECT iniciada_em,status,duracao_ms,atraso_ms FROM automacao_execucoes WHERE status<>'IGNORADA' ORDER BY iniciada_em DESC LIMIT 1").first(); automations = { habilitadas: env.AVALIACOES_AUTOMACOES === "1", push_configurado: !!env.PUSH_VAPID_JWK, ultima_execucao: last ?? null }; } catch { automations = { habilitadas: env.AVALIACOES_AUTOMACOES === "1", push_configurado: !!env.PUSH_VAPID_JWK, ultima_execucao: null }; }
+        return json({ environment: "preview", revision: "avaliacoes-m08", auth: authStatus, assessment_tables: assessmentTables, automacoes: automations, bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, import_max_bytes: importMaxBytes(env), binding_present: true, d1_connected: connected, migration_complete: false, contributions_schema_ready: financeReady, asaas_api_configured: !!env.ASAAS_API_KEY, asaas_webhook_configured: !!env.ASAAS_WEBHOOK_TOKEN, finance_owner_configured: !!(env.PLATFORM_OWNER_EMAIL||env.BIBLE_METRICS_ADMIN_EMAIL) }, connected ? 200 : 503);
       } catch (e) {
-        return json({ environment: "preview", revision: "avaliacoes-m07", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: false, d1_error: authFailureReason(e), migration_complete: false }, 503);
+        return json({ environment: "preview", revision: "avaliacoes-m08", bible_api_configured: !!env.BIBLE_API_KEY, r2_binding_present: !!env.MEDIA, binding_present: true, d1_connected: false, d1_error: authFailureReason(e), migration_complete: false }, 503);
       }
     }
     if (pathname === "/api/contributions" || pathname.startsWith("/api/contributions/")) return contributionsApi(request,env);

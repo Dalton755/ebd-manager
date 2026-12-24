@@ -65,6 +65,8 @@ import { GradingDashboardPage } from "@/modules/assessments/pages/GradingDashboa
 import { GradingAttemptPage } from "@/modules/assessments/pages/GradingAttemptPage";
 import { AnalyticsClassesPage, AnalyticsDashboardPage, AnalyticsQuestionsPage, AnalyticsStudentsPage, StudentProfilePage } from "@/modules/assessments/pages/AnalyticsPages";
 import { RankingPage } from "@/modules/assessments/pages/RankingPage";
+import { AutomationsPage } from "@/modules/assessments/pages/AutomationsPage";
+import { MyNotificationsPage, NotificationPreferencesPage } from "@/modules/notifications/pages/NotificationPages";
 import { AssessmentResultsPage } from "@/modules/assessments/pages/AssessmentResultsPage";
 import { StudentResultPage, StudentResultsListPage } from "@/modules/assessments/pages/StudentResultsPages";
 import { AssessmentDetailPage } from "@/modules/assessments/pages/AssessmentDetailPage";
@@ -702,6 +704,18 @@ export const router = createBrowserRouter([
             {
                 path: "avaliacoes/analises/questoes",
                 element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><AnalyticsQuestionsPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/automacoes",
+                element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><AutomationsPage /></PermissionRoute>,
+            },
+            {
+                path: "notificacoes",
+                element: <MyNotificationsPage />,
+            },
+            {
+                path: "notificacoes/preferencias",
+                element: <NotificationPreferencesPage />,
             },
             {
                 path: "avaliacoes/ranking",

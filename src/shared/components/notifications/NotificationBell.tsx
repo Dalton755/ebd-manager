@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useState} from "react";
 import {Bell,Check,CheckCheck,X} from "lucide-react";
-import {useNavigate,useLocation} from "react-router-dom";
+import {Link,useNavigate,useLocation} from "react-router-dom";
+import {toast} from "sonner";
 import {useAuth} from "@/modules/auth/hooks/useAuth";
 import {PushNotificationService} from "@/modules/notifications/services/PushNotificationService";
 import {NotificationService} from "@/modules/notifications/services/NotificationService";
@@ -22,7 +23,7 @@ export function NotificationBell(){
  useEffect(()=>{if(open&&pessoa?.id)void PushNotificationService.ativo(pessoa.id).then(setPushOn).catch(()=>setPushOn(false));},[open,pessoa?.id]);
  async function pushAction(action:"enable"|"disable"|"test"){
   if(!pessoa?.id)return;setPushBusy(true);setPushMessage("");
-  try{if(action==="enable"){await PushNotificationService.registrarDispositivo(pessoa.id);setPushOn(true);setPushMessage("Avisos ativados neste dispositivo.");}else if(action==="disable"){await PushNotificationService.desativar();setPushOn(false);setPushMessage("Avisos desativados.");}else{await PushNotificationService.teste();setPushMessage("Aviso aceito pelo serviço. Confira a notificação no celular.");}}catch(e){setPushMessage(e instanceof Error?e.message:"Não foi possível configurar avisos.");}finally{setPushBusy(false);}
+  try{if(action==="enable"){await PushNotificationService.registrarDispositivo(pessoa.id);setPushOn(true);setPushMessage("Avisos ativados neste dispositivo.");}else if(action==="disable"){await PushNotificationService.desativar();setPushOn(false);setPushMessage("Avisos desativados.");}else{await PushNotificationService.teste();setPushMessage("Aviso aceito pelo serviço. Confira a notificação no celular.");}}catch(e){if(e instanceof Error&&e.name==="PushDeniedError")void fetch("/api/avaliacoes/notificacoes/preferencias",{method:"PUT",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({push_recusado:true})}).catch(()=>{});setPushMessage(e instanceof Error?e.message:"Não foi possível configurar avisos.");}finally{setPushBusy(false);}
  }
  const refresh=useCallback(async()=>{
   if(!pessoa?.id)return;
@@ -32,7 +33,7 @@ export function NotificationBell(){
  useEffect(()=>{void refresh();const timer=window.setInterval(()=>{if(!document.hidden)void refresh();},30000);return()=>window.clearInterval(timer);},[refresh,location.pathname]);
  useEffect(()=>setOpen(new URLSearchParams(location.search).get("notificacoes")==="1"),[location.pathname,location.search]);
  async function read(item:Notificacao){
-  try{if(!item.lida)await NotificationService.marcarComoLida(item.id);void refresh();setOpen(false);if(item.url.startsWith("/")&&!item.url.startsWith("//"))navigate(item.url);}
+  try{if(!item.lida)await NotificationService.marcarComoLida(item.id);void refresh();setOpen(false);const d=await NotificationService.destino(item);if(d.aviso)toast.info(d.aviso);if(d.url.startsWith("/")&&!d.url.startsWith("//"))navigate(d.url);}
   catch{setError("Não foi possível marcar a notificação.");}
  }
  async function all(){setBusy(true);try{await NotificationService.marcarTodasComoLidas();await refresh();}catch{setError("Não foi possível marcar todas.");}finally{setBusy(false);}}
@@ -44,7 +45,7 @@ export function NotificationBell(){
    <button type="button" aria-label="Fechar notificações" onClick={()=>setOpen(false)} className="fixed inset-0 z-40"/>
    <section aria-label="Caixa de notificações" className="fixed inset-x-2 top-[3.75rem] z-50 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96">
     <div className="flex items-center justify-between border-b border-slate-100 p-3"><div><h3 className="font-bold text-slate-900">Notificações</h3><p className="text-xs text-slate-500">{inbox.nao_lidas} não lidas</p></div><button type="button" aria-label="Fechar" onClick={()=>setOpen(false)} className="p-2"><X size={18}/></button></div>
-    <div className="flex justify-between gap-2 border-b border-slate-100 p-2 text-xs"><button type="button" onClick={()=>void refresh()} className="rounded-lg px-2 py-2 text-blue-700">Atualizar</button><button type="button" disabled={busy||!inbox.nao_lidas} onClick={()=>void all()} className="flex items-center gap-1 rounded-lg px-2 py-2 text-blue-700 disabled:opacity-40"><CheckCheck size={15}/>Marcar todas como lidas</button></div>
+    <div className="flex justify-between gap-2 border-b border-slate-100 p-2 text-xs"><span className="flex gap-1"><button type="button" onClick={()=>void refresh()} className="rounded-lg px-2 py-2 text-blue-700">Atualizar</button><Link to="/notificacoes" onClick={()=>setOpen(false)} className="rounded-lg px-2 py-2 font-semibold text-blue-700">Ver todas</Link><Link to="/notificacoes/preferencias" onClick={()=>setOpen(false)} className="rounded-lg px-2 py-2 text-blue-700">Preferências</Link></span><button type="button" disabled={busy||!inbox.nao_lidas} onClick={()=>void all()} className="flex items-center gap-1 rounded-lg px-2 py-2 text-blue-700 disabled:opacity-40"><CheckCheck size={15}/>Marcar todas como lidas</button></div>
     <div className="border-b border-slate-100 p-3 text-xs">
      <p className="font-semibold text-slate-800">Avisos no celular</p>
      <p className="mt-1 text-slate-500">Receba um aviso discreto, mesmo com o app fechado.</p>

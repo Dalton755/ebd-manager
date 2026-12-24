@@ -3,7 +3,8 @@
 import {attemptRoutes, syncAttempts} from "./assessment-attempts.mjs";
 import {syncGrading, gradingCollectionRoutes, gradingAssessmentRoutes, studentResultsList} from "./assessment-grading.mjs";
 import {getSession} from "./auth-preview.mjs";
-import {analyticsRoutes, rankingConfig} from "./assessment-analytics.mjs";
+import {analyticsRoutes, rankingConfig, canExport} from "./assessment-analytics.mjs";
+import {notificationRoutes} from "./assessment-notifications.mjs";
 import {ensureAssessmentSchema} from "./assessment-schema.mjs";
 import {
  MANAGER_ROLES, CHURCH_WIDE_ROLES, EDITABLE_STATUSES, STUDENT_VISIBLE_STATUSES, STATUSES,
@@ -106,7 +107,9 @@ async function scopeInfo(env, actor, scope) {
   env.DB.prepare("SELECT id,nome FROM congregacoes WHERE igreja_id=? AND ativa=1 ORDER BY nome COLLATE NOCASE").bind(church).all(),
   env.DB.prepare("SELECT id,numero,ano,tema,ativo FROM trimestres WHERE igreja_id=? ORDER BY ano DESC,numero DESC").bind(church).all()
  ]);
- return {perfil: actor.perfil, capacidades: caps, menu: menuFor(actor.perfil), classes, congregacoes: congregacoes.results, trimestres: trimestres.results.map(t => ({...t, ativo: Number(t.ativo) === 1})), fuso_horario: await churchTimeZone(env, church), agora: new Date().toISOString()};
+ // Missão 08: o administrador pode autorizar professores a exportar relatórios (sempre no escopo das próprias classes).
+ const exportar = await canExport(env, actor);
+ return {perfil: actor.perfil, capacidades: {...caps, exportar}, menu: menuFor(actor.perfil), classes, congregacoes: congregacoes.results, trimestres: trimestres.results.map(t => ({...t, ativo: Number(t.ativo) === 1})), fuso_horario: await churchTimeZone(env, church), agora: new Date().toISOString()};
 }
 
 async function list(env, actor, scope, url) {
@@ -351,6 +354,7 @@ export async function assessments(req, env) {
    if (!MANAGER_ROLES.includes(actor.perfil)) return fail("Você não possui permissão para acessar a central de correção.", 403);
    return gradingCollectionRoutes(env, actor, scope, parts, method, req, url);
   }
+  if (id === "notificacoes" || id === "automacoes") return notificationRoutes(env, actor, scope, parts.slice(2), method, req, url); // Missão 08
   if (id === "analises" || id === "ranking" || id === "relatorios") return analyticsRoutes(env, actor, scope, parts.slice(1), method, req, url); // Missão 07
   if (id === "resultados" && parts.length === 3 && method === "GET") {
    if (actor.perfil !== "ALUNO") return fail("A lista de resultados pessoais é exclusiva do aluno.", 403);

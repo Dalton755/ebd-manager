@@ -134,8 +134,14 @@ export function releaseMode(row) {
  return "AGENDADA"; // APOS_ENCERRAMENTO: divulga no encerramento
 }
 
+// Missão 08: sem data própria, a divulgação "após o encerramento" usa o encerramento efetivo
+// (encerrada_em, quando a avaliação foi encerrada manualmente antes do prazo previsto).
+export function effectiveClose(row) {
+ if (row.encerrada_em && (!row.encerra_em || row.encerrada_em < row.encerra_em)) return row.encerrada_em;
+ return row.encerra_em ?? null;
+}
 export function releaseAt(row) {
- return row.divulgacao_em ?? row.encerra_em ?? null;
+ return row.divulgacao_em ?? effectiveClose(row);
 }
 
 const closed = (row, now) => row.status === "ARQUIVADA" || (row.status === "ENCERRADA" && !row.cancelada_em) || (row.status === "LIBERADA" && !!row.encerra_em && row.encerra_em <= now);
@@ -168,10 +174,13 @@ export function studentVisibility(row, result, now) {
 }
 
 // SQL equivalente a releaseReached (para indicadores e marcação de publicação), sobre a tabela com alias a.
+// Missão 08: "após o encerramento" usa a data efetiva. Encerrada manualmente antes do prazo, vale encerrada_em.
+// Resultados com correções pendentes continuam protegidos: só resultados FINAL recebem publicado_em (syncGrading).
+const EFFECTIVE_CLOSE = "(CASE WHEN a.encerrada_em IS NOT NULL AND (a.encerra_em IS NULL OR a.encerrada_em<a.encerra_em) THEN a.encerrada_em ELSE a.encerra_em END)";
 export const RELEASE_REACHED_SQL = (now = "?") => "(a.cancelada_em IS NULL AND (" +
  "COALESCE(a.divulgacao_modo,CASE a.exibicao_resultado WHEN 'IMEDIATA' THEN 'AUTOMATICA' WHEN 'MANUAL' THEN 'MANUAL' ELSE 'AGENDADA' END)='AUTOMATICA'" +
  " OR (COALESCE(a.divulgacao_modo,CASE a.exibicao_resultado WHEN 'IMEDIATA' THEN 'AUTOMATICA' WHEN 'MANUAL' THEN 'MANUAL' ELSE 'AGENDADA' END)='MANUAL' AND a.resultado_publicado_em IS NOT NULL)" +
- " OR (COALESCE(a.divulgacao_modo,CASE a.exibicao_resultado WHEN 'IMEDIATA' THEN 'AUTOMATICA' WHEN 'MANUAL' THEN 'MANUAL' ELSE 'AGENDADA' END)='AGENDADA' AND (CASE WHEN COALESCE(a.divulgacao_em,a.encerra_em) IS NOT NULL THEN COALESCE(a.divulgacao_em,a.encerra_em)<=" + now +
+ " OR (COALESCE(a.divulgacao_modo,CASE a.exibicao_resultado WHEN 'IMEDIATA' THEN 'AUTOMATICA' WHEN 'MANUAL' THEN 'MANUAL' ELSE 'AGENDADA' END)='AGENDADA' AND (CASE WHEN COALESCE(a.divulgacao_em," + EFFECTIVE_CLOSE + ") IS NOT NULL THEN COALESCE(a.divulgacao_em," + EFFECTIVE_CLOSE + ")<=" + now +
  " ELSE (a.status='ARQUIVADA' OR a.status='ENCERRADA') END))))";
 
 // Simulação de anulação: compara nota e aprovação antes/depois para cada tentativa finalizada.

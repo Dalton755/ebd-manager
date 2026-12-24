@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  Award, BarChart3, CalendarDays, ChevronRight, ClipboardList, FilePlus2, FileUp, History, Library, Lightbulb, ListChecks, PenLine, PlayCircle, Trophy,
+  Activity, Award, BarChart3, Bell, CalendarDays, ChevronRight, ClipboardList, FilePlus2, FileUp, History, Library, Lightbulb, ListChecks, PenLine, PlayCircle, Trophy,
   type LucideIcon,
 } from "lucide-react";
 import { PageHeader } from "@/shared/components/ui/PageHeader";
@@ -12,7 +12,7 @@ import { formatInZone } from "../timezone";
 import { useAssessmentScope } from "../useAssessmentScope";
 
 // Missões já entregues: os demais itens aparecem identificados como "Em breve".
-export const DELIVERED_MISSION = 7;
+export const DELIVERED_MISSION = 8;
 
 const CARDS: Record<MenuKey, { icon: LucideIcon; to: string; staff: string; student?: string; tone: string; staffTitle?: string }> = {
   nova: { icon: FilePlus2, to: "/avaliacoes/nova", staff: "Crie uma avaliação e defina classes, prazos e regras.", tone: "from-blue-600 to-indigo-600 text-white" },
@@ -25,6 +25,8 @@ const CARDS: Record<MenuKey, { icon: LucideIcon; to: string; staff: string; stud
   resultados: { icon: BarChart3, to: "/avaliacoes/resultados", staff: "Resultados corrigidos, aprovação e médias de aproveitamento.", student: "Suas notas e o retorno do professor, quando divulgados.", tone: "bg-cyan-50 text-cyan-700" },
   analises: { icon: Lightbulb, to: "/avaliacoes/analises", staff: "Indicadores, classes, perfil de cada aluno, questões e relatórios.", tone: "bg-teal-50 text-teal-700" },
   ranking: { icon: Trophy, to: "/avaliacoes/ranking", staff: "Classificação por avaliação, classe, trimestre ou período, com pódio.", student: "Sua posição entre os participantes, quando liberada.", tone: "bg-yellow-50 text-yellow-700" },
+  notificacoes: { icon: Bell, to: "/notificacoes", staff: "Avisos de entregas, correções pendentes e resumos, com suas preferências.", student: "Avisos de novas avaliações, prazos e resultados.", tone: "bg-orange-50 text-orange-700" },
+  automacoes: { icon: Activity, to: "/avaliacoes/automacoes", staff: "Lembretes, exportação por professores e diagnóstico do motor automático.", tone: "bg-lime-50 text-lime-700" },
   historico: { icon: History, to: "/avaliacoes/lista/historico", staff: "Avaliações encerradas, canceladas e arquivadas.", student: "Avaliações encerradas.", tone: "bg-slate-100 text-slate-700" },
 };
 

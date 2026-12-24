@@ -8,7 +8,7 @@ export const questions=[
  {id:"q5",tipo:"LACUNAS",enunciado:"___ e ___",obrigatoria:0,pontuacao:20,alternativas:[],lacunas:{respostas:[["segredo"],["segredo"]]}}
 ];
 export function setup(cfg={}){
- const fixture=createD1(["0001_core.sql","0004_lessons.sql","0015_avaliacoes.sql","0016_avaliacoes_questoes.sql","0017_avaliacoes_importacoes.sql","0018_avaliacoes_ciclo.sql"]);
+ const fixture=createD1(["0001_core.sql","0004_lessons.sql","0008_attendance.sql","0015_avaliacoes.sql","0016_avaliacoes_questoes.sql","0017_avaliacoes_importacoes.sql","0018_avaliacoes_ciclo.sql","0019_avaliacoes_correcao.sql","0020_avaliacoes_analises.sql","0021_avaliacoes_notificacoes.sql"]);
  const {db,DB}=fixture;
  db.exec("INSERT INTO igrejas(id,nome) VALUES ('ig','Igreja'),('other','Outra'); INSERT INTO classes(id,igreja_id,nome,codigo_acesso) VALUES ('c','ig','Classe','11111111'),('d','ig','Outra','22222222'); INSERT INTO pessoas(id,igreja_id,classe_id,nome,email,perfil,status) VALUES ('prof','ig','c','Prof','p@x','PROFESSOR','ATIVO'),('s','ig','c','Aluno','s@x','ALUNO','ATIVO'),('s2','ig','d','Aluno 2','s2@x','ALUNO','ATIVO'); INSERT INTO avaliacoes(id,igreja_id,titulo,status,criado_por,atualizado_por,created_at,updated_at,tentativas_max,versao_publicada_id) VALUES ('av','ig','Prova','LIBERADA','prof','prof','x','x',2,'v'); INSERT INTO avaliacao_classes(avaliacao_id,igreja_id,classe_id,created_at) VALUES ('av','ig','c','x');");
  const config={duracao_minutos:30,permite_voltar:1,permite_revisar:1,permite_biblia:1,...cfg};

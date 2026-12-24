@@ -101,6 +101,11 @@ async function monthModifier(env, church) {
 }
 
 // CTE base: um par por (avaliação, aluno) do público-alvo ou que tenha tentativa, com totais de tentativas e o resultado consolidado.
+// Missão 08: cada par é atribuído à classe histórica, não à classe atual do aluno:
+//  - com tentativa: a classe registrada na tentativa considerada (ou evidência confiável preenchida pela migration 0021);
+//  - sem tentativa, avaliação encerrada: a classe do aluno no público registrado no encerramento;
+//  - avaliação ainda aberta (ou encerrada antes da Missão 08, sem registro): a classe atual (classe_origem = ATUAL).
+// Tentativas cuja classe original não pôde ser determinada ficam com classe nula e origem INDETERMINADA (sinalizadas).
 function pairsCte(church, ctx, now) {
  const {filters: f, classes} = ctx;
  const args = [now, church, now];
@@ -109,26 +114,34 @@ function pairsCte(church, ctx, now) {
  if (f.avaliacao_id) { av += " AND a.id=?"; args.push(f.avaliacao_id); }
  if (f.de) { av += " AND " + REF_SQL + ">=?"; args.push(f.de); }
  if (f.ate) { av += " AND " + REF_SQL + "<=?"; args.push(f.ate); }
- args.push(church, church, church, church, church);
+ args.push(church, church, church, church, church, church, church);
  let stu = "1=1";
  if (classes !== null) {
   const ids = [...classes];
-  stu = ids.length ? "p.classe_id IN (" + ids.map(() => "?").join(",") + ")" : "0=1";
+  stu = ids.length ? "classe_id IN (" + ids.map(() => "?").join(",") + ")" : "0=1";
   args.push(...ids);
  }
- if (f.aluno_id) { stu += " AND p.id=?"; args.push(f.aluno_id); }
+ if (f.aluno_id) { stu += " AND pessoa_id=?"; args.push(f.aluno_id); }
  const sql = "WITH av AS (SELECT a.id,a.titulo,a.trimestre_id,a.publico_modo," + REF_SQL + " AS ref," + CLOSED_SQL + " AS encerrada FROM avaliacoes a WHERE " + av + "),"
-  + " alvo AS (SELECT av.id AS avaliacao_id,p.id AS pessoa_id FROM av JOIN avaliacao_classes ac ON ac.avaliacao_id=av.id AND ac.igreja_id=? JOIN pessoas p ON p.igreja_id=ac.igreja_id AND p.classe_id=ac.classe_id AND p.perfil='ALUNO' AND p.ativo=1 AND p.status='ATIVO'"
-  + " WHERE (av.publico_modo<>'ALUNOS' OR EXISTS (SELECT 1 FROM avaliacao_participantes ap WHERE ap.avaliacao_id=av.id AND ap.pessoa_id=p.id AND ap.tipo='INCLUIDO'))"
+  + " alvo0 AS (SELECT ph.avaliacao_id,ph.pessoa_id,ph.classe_id AS alvo_classe,'PUBLICO_ENCERRAMENTO' AS alvo_origem FROM avaliacao_publico_historico ph JOIN av ON av.id=ph.avaliacao_id WHERE ph.igreja_id=?"
+  + " UNION ALL SELECT av.id,p.id,p.classe_id,'ATUAL' FROM av JOIN avaliacao_classes ac ON ac.avaliacao_id=av.id AND ac.igreja_id=? JOIN pessoas p ON p.igreja_id=ac.igreja_id AND p.classe_id=ac.classe_id AND p.perfil='ALUNO' AND p.ativo=1 AND p.status='ATIVO'"
+  + " WHERE NOT EXISTS (SELECT 1 FROM avaliacao_publico_historico ph WHERE ph.avaliacao_id=av.id)"
+  + " AND (av.publico_modo<>'ALUNOS' OR EXISTS (SELECT 1 FROM avaliacao_participantes ap WHERE ap.avaliacao_id=av.id AND ap.pessoa_id=p.id AND ap.tipo='INCLUIDO'))"
   + " AND NOT EXISTS (SELECT 1 FROM avaliacao_participantes ap WHERE ap.avaliacao_id=av.id AND ap.pessoa_id=p.id AND ap.tipo='EXCLUIDO')"
-  + " UNION SELECT t.avaliacao_id,t.pessoa_id FROM avaliacao_tentativas t JOIN av ON av.id=t.avaliacao_id WHERE t.igreja_id=? AND t.status<>'ANULADA'),"
+  + " UNION ALL SELECT t.avaliacao_id,t.pessoa_id,NULL,NULL FROM avaliacao_tentativas t JOIN av ON av.id=t.avaliacao_id WHERE t.igreja_id=? AND t.status<>'ANULADA'),"
+  + " alvo AS (SELECT avaliacao_id,pessoa_id,MAX(alvo_classe) AS alvo_classe,MAX(alvo_origem) AS alvo_origem FROM alvo0 GROUP BY avaliacao_id,pessoa_id),"
   + " tt AS (SELECT avaliacao_id,pessoa_id,SUM(status<>'ANULADA') AS iniciadas,SUM(status IN ('ENVIADA','EXPIRADA')) AS entregues,SUM(status IN ('ENVIADA','EXPIRADA') AND COALESCE(correcao_status,'')<>'CONCLUIDA') AS pendentes FROM avaliacao_tentativas WHERE igreja_id=? AND avaliacao_id IN (SELECT id FROM av) GROUP BY avaliacao_id,pessoa_id),"
-  + " pairs AS (SELECT al.avaliacao_id,al.pessoa_id,p.nome,p.classe_id,c.nome AS classe_nome,av.titulo,av.trimestre_id,av.ref,av.encerrada,"
+  + " pairs0 AS (SELECT al.avaliacao_id,al.pessoa_id,p.nome,p.classe_id AS classe_atual,al.alvo_classe,al.alvo_origem,"
+  + "(SELECT COALESCE(t2.classe_origem,'LEGADO')||'|'||COALESCE(t2.classe_id,'') FROM avaliacao_tentativas t2 WHERE t2.avaliacao_id=al.avaliacao_id AND t2.pessoa_id=al.pessoa_id AND t2.status<>'ANULADA' ORDER BY (t2.id=r.tentativa_id) DESC,t2.numero DESC LIMIT 1) AS tc,"
+  + "av.titulo,av.trimestre_id,av.ref,av.encerrada,"
   + "COALESCE(tt.iniciadas,0) AS iniciadas,COALESCE(tt.entregues,0) AS entregues,COALESCE(tt.pendentes,0) AS pendentes,r.status AS rstatus,r.tentativa_id,"
   + "CASE WHEN r.status='FINAL' THEN r.percentual END AS pct,CASE WHEN r.status='FINAL' THEN r.aprovado END AS aprovado,CASE WHEN r.status='FINAL' THEN r.nota END AS nota,CASE WHEN r.status='FINAL' THEN r.tempo_segundos END AS tempo,r.tentativas"
-  + " FROM alvo al JOIN av ON av.id=al.avaliacao_id JOIN pessoas p ON p.id=al.pessoa_id AND p.igreja_id=? LEFT JOIN classes c ON c.id=p.classe_id AND c.igreja_id=p.igreja_id"
-  + " LEFT JOIN tt ON tt.avaliacao_id=al.avaliacao_id AND tt.pessoa_id=al.pessoa_id LEFT JOIN avaliacao_resultados r ON r.avaliacao_id=al.avaliacao_id AND r.pessoa_id=al.pessoa_id AND r.igreja_id=?"
-  + " WHERE " + stu + ") ";
+  + " FROM alvo al JOIN av ON av.id=al.avaliacao_id JOIN pessoas p ON p.id=al.pessoa_id AND p.igreja_id=?"
+  + " LEFT JOIN tt ON tt.avaliacao_id=al.avaliacao_id AND tt.pessoa_id=al.pessoa_id"
+  + " LEFT JOIN avaliacao_resultados r ON r.avaliacao_id=al.avaliacao_id AND r.pessoa_id=al.pessoa_id AND r.igreja_id=?),"
+  + " pairs1 AS (SELECT *,CASE WHEN tc IS NULL THEN (CASE WHEN alvo_origem='PUBLICO_ENCERRAMENTO' THEN alvo_classe ELSE classe_atual END) WHEN tc LIKE 'LEGADO|%' THEN classe_atual ELSE NULLIF(substr(tc,instr(tc,'|')+1),'') END AS classe_id,"
+  + "CASE WHEN tc IS NULL THEN COALESCE(alvo_origem,'ATUAL') WHEN tc LIKE 'LEGADO|%' THEN 'ATUAL' ELSE substr(tc,1,instr(tc,'|')-1) END AS classe_origem FROM pairs0),"
+  + " pairs AS (SELECT pairs1.*,c.nome AS classe_nome FROM pairs1 LEFT JOIN classes c ON c.id=pairs1.classe_id AND c.igreja_id=? WHERE " + stu.replaceAll("classe_id IN", "pairs1.classe_id IN").replaceAll("pessoa_id=?", "pairs1.pessoa_id=?") + ") ";
  return {sql, args};
 }
 
@@ -195,7 +208,7 @@ export async function classesData(env, actor, ctx) {
   const buckets = distribution([]);
   for (const d of dist.filter(d => d.classe_id === r.classe_id)) buckets[d.faixa].alunos = d.n;
   const att = attentionFor({resultados: sum.resultados_finais, media: sum.media_geral, aprovacao: sum.taxa_aprovacao, participacao: sum.taxa_participacao, alvo: sum.base_participacao});
-  return {classe_id: r.classe_id, classe: r.classe_nome ?? "Sem classe", ...sum, ...att, distribuicao: buckets,
+  return {classe_id: r.classe_id, classe: r.classe_nome ?? (r.classe_id ? "Sem classe" : "Classe original não determinada"), classe_indeterminada: !r.classe_id, ...sum, ...att, distribuicao: buckets,
    evolucao: evo.filter(e => e.classe_id === r.classe_id).map(e => ({mes: e.mes, resultados: e.resultados, media: r2(e.media)}))};
  }).sort((a, b) => String(a.classe).localeCompare(String(b.classe), "pt-BR"));
  const trimestres = [...new Map(tri.filter(t => t.trimestre_id).map(t => [t.trimestre_id, {id: t.trimestre_id, nome: t.numero + "º trimestre de " + t.ano}])).values()];
@@ -358,9 +371,20 @@ export async function questionsData(env, actor, ctx, url, all = false) {
 
 // ---------- Ranking ----------
 
+// Missão 08: sem configuração salva (igreja nova), o ranking fica desabilitado. Configurações existentes são preservadas.
+// O desempate pelo menor tempo é opcional (padrão: desligado, priorizando o desempenho pedagógico).
 export async function rankingConfig(env, church) {
- const row = await env.DB.prepare("SELECT ranking_habilitado,ranking_visivel_alunos,ranking_posicoes FROM avaliacao_configuracoes WHERE igreja_id=?").bind(church).first();
- return {habilitado: row ? row.ranking_habilitado === 1 : true, visibilidade_alunos: row?.ranking_visivel_alunos ?? "OCULTO", posicoes: row?.ranking_posicoes ?? 10};
+ const row = await env.DB.prepare("SELECT ranking_habilitado,ranking_visivel_alunos,ranking_posicoes,ranking_desempate_tempo FROM avaliacao_configuracoes WHERE igreja_id=?").bind(church).first();
+ return {habilitado: row ? row.ranking_habilitado === 1 : false, visibilidade_alunos: row?.ranking_visivel_alunos ?? "OCULTO", posicoes: row?.ranking_posicoes ?? 10, desempate_tempo: row?.ranking_desempate_tempo === 1};
+}
+
+// Exportar: administradores e superintendentes (Missão 01); professores somente quando o administrador autorizar
+// (Missão 08). O conteúdo exportado continua limitado ao escopo de classes de quem exporta.
+export async function canExport(env, actor) {
+ if (capabilities(actor.perfil).exportar) return true;
+ if (actor.perfil !== "PROFESSOR") return false;
+ const row = await env.DB.prepare("SELECT exportacao_professores FROM avaliacao_configuracoes WHERE igreja_id=?").bind(actor.igreja_id).first().catch(() => null);
+ return row?.exportacao_professores === 1;
 }
 
 async function saveRankingConfig(env, actor, req) {
@@ -368,6 +392,8 @@ async function saveRankingConfig(env, actor, req) {
  const body = await readBody(req);
  if (!body) return fail("Dados inválidos.", 400);
  const cur = await rankingConfig(env, actor.igreja_id);
+ const desempate = body.desempate_tempo === undefined ? cur.desempate_tempo : body.desempate_tempo;
+ if (typeof desempate !== "boolean") return fail("Informe se o tempo de resolução desempata.", 400);
  const habilitado = body.habilitado === undefined ? cur.habilitado : body.habilitado;
  const vis = body.visibilidade_alunos ?? cur.visibilidade_alunos;
  const pos = body.posicoes ?? cur.posicoes;
@@ -376,21 +402,22 @@ async function saveRankingConfig(env, actor, req) {
  if (!Number.isInteger(pos) || pos < 3 || pos > 100) return fail("A quantidade de posições deve ficar entre 3 e 100.", 400);
  const now = new Date().toISOString();
  await env.DB.batch([
-  env.DB.prepare("INSERT INTO avaliacao_configuracoes(igreja_id,ranking_habilitado,ranking_visivel_alunos,ranking_posicoes,atualizado_por,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(igreja_id) DO UPDATE SET ranking_habilitado=excluded.ranking_habilitado,ranking_visivel_alunos=excluded.ranking_visivel_alunos,ranking_posicoes=excluded.ranking_posicoes,atualizado_por=excluded.atualizado_por,updated_at=excluded.updated_at").bind(actor.igreja_id, habilitado ? 1 : 0, vis, pos, actor.id, now),
-  env.DB.prepare("INSERT INTO avaliacao_eventos(id,igreja_id,avaliacao_id,pessoa_id,tipo,detalhes_json,created_at) VALUES (?,?,NULL,?,?,?,?)").bind(crypto.randomUUID(), actor.igreja_id, actor.id, "RANKING_CONFIGURADO", JSON.stringify({antes: cur, depois: {habilitado, visibilidade_alunos: vis, posicoes: pos}}), now)
+  env.DB.prepare("INSERT INTO avaliacao_configuracoes(igreja_id,ranking_habilitado,ranking_visivel_alunos,ranking_posicoes,ranking_desempate_tempo,atualizado_por,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(igreja_id) DO UPDATE SET ranking_habilitado=excluded.ranking_habilitado,ranking_visivel_alunos=excluded.ranking_visivel_alunos,ranking_posicoes=excluded.ranking_posicoes,ranking_desempate_tempo=excluded.ranking_desempate_tempo,atualizado_por=excluded.atualizado_por,updated_at=excluded.updated_at").bind(actor.igreja_id, habilitado ? 1 : 0, vis, pos, desempate ? 1 : 0, actor.id, now),
+  env.DB.prepare("INSERT INTO avaliacao_eventos(id,igreja_id,avaliacao_id,pessoa_id,tipo,detalhes_json,created_at) VALUES (?,?,NULL,?,?,?,?)").bind(crypto.randomUUID(), actor.igreja_id, actor.id, "RANKING_CONFIGURADO", JSON.stringify({antes: cur, depois: {habilitado, visibilidade_alunos: vis, posicoes: pos, desempate_tempo: desempate}}), now)
  ]);
  return reply(await rankingConfig(env, actor.igreja_id));
 }
 
-export const RANKING_CRITERIA = [
+export const rankingCriteria = (desempateTempo = false) => [
  "Somente resultados finais (já com a política de múltiplas tentativas, anulações e revisões aplicadas) de avaliações não canceladas.",
  "Aproveitamento percentual normalizado (0 a 100) para comparar avaliações com pontuações diferentes; média arredondada a 2 casas.",
- "1º critério: maior média de aproveitamento.",
+ "1º critério: maior média de aproveitamento (desempenho pedagógico).",
  "2º critério (desempate): maior número de avaliações com resultado final no período.",
- "3º critério (desempate): menor tempo médio de resolução.",
+ ...(desempateTempo ? ["3º critério (desempate, habilitado pelo administrador): menor tempo médio de resolução."] : []),
  "Persistindo o empate, os alunos dividem a mesma posição (ex.: 1º, 1º, 3º) e são listados em ordem alfabética.",
  "Para alunos, entram apenas avaliações com resultado já divulgado, nota visível e ranking autorizado na avaliação."
 ];
+export const RANKING_CRITERIA = rankingCriteria(false);
 
 export async function rankingData(env, actor, scope, url) {
  const church = actor.igreja_id, now = new Date().toISOString();
@@ -426,8 +453,8 @@ export async function rankingData(env, actor, scope, url) {
  if (student) { where += " AND a.exibir_ranking=1 AND a.exibir_nota=1 AND " + RELEASE_REACHED_SQL("?"); args.push(now); }
  else if (scope !== null) { const ids = [...scope]; where += ids.length ? " AND p.classe_id IN (" + ids.map(() => "?").join(",") + ")" : " AND 0=1"; args.push(...ids); }
  const rows = (await env.DB.prepare("SELECT r.pessoa_id,MIN(p.nome) AS nome,MIN(c.nome) AS classe,round(AVG(r.percentual),2) AS media,count(*) AS avaliacoes,CAST(round(AVG(r.tempo_segundos)) AS INTEGER) AS tempo_medio FROM avaliacao_resultados r JOIN avaliacoes a ON a.id=r.avaliacao_id AND a.igreja_id=r.igreja_id JOIN pessoas p ON p.id=r.pessoa_id AND p.igreja_id=r.igreja_id LEFT JOIN classes c ON c.id=p.classe_id AND c.igreja_id=p.igreja_id WHERE " + where + " GROUP BY r.pessoa_id").bind(...args).all()).results;
- const ranked = rankPositions(rows);
- const base = {tipo, filtros, configuracao: config, criterios: RANKING_CRITERIA};
+ const ranked = rankPositions(rows, {tempo: config.desempate_tempo});
+ const base = {tipo, filtros, configuracao: config, criterios: rankingCriteria(config.desempate_tempo)};
  if (student) return {...base, perfil: "ALUNO", ...studentRankingView(ranked, actor.id, {visibilidade: config.visibilidade_alunos, posicoes: config.posicoes}), podio_autorizado: ["TOP_ANONIMO", "COMPLETO"].includes(config.visibilidade_alunos)};
  const all = url.searchParams.get("todos") === "1";
  const {page, size, offset} = pageOf(url);
@@ -552,8 +579,8 @@ async function buildReport(env, actor, scope, tipo, url) {
 }
 
 async function exportReport(env, actor, scope, tipo, url) {
- // Exportar é capacidade de administradores e superintendentes desde a Missão 01 (capabilities().exportar); professores consultam na tela.
- if (!capabilities(actor.perfil).exportar) return fail("Exportações são restritas a administradores e superintendentes.", 403);
+ // Administradores e superintendentes exportam desde a Missão 01; professores, só com autorização do administrador (Missão 08).
+ if (!(await canExport(env, actor))) return fail(actor.perfil === "PROFESSOR" ? "A exportação de relatórios por professores não está autorizada pelo administrador." : "Exportações são restritas a administradores e superintendentes.", 403);
  if (!REPORTS[tipo]) return fail("Relatório desconhecido.", 404);
  const formato = url.searchParams.get("formato") ?? "pdf";
  if (!["pdf", "xlsx", "json"].includes(formato)) return fail("Formato inválido.", 400);
@@ -577,7 +604,7 @@ export async function analyticsRoutes(env, actor, scope, parts, method, req, url
  const head = parts[1];
  if (head === "ranking") {
   if (parts.length === 3 && parts[2] === "configuracao") {
-   if (method === "GET") return MANAGERS.includes(actor.perfil) ? reply({...(await rankingConfig(env, actor.igreja_id)), pode_editar: actor.perfil === "ADMIN", criterios: RANKING_CRITERIA}) : fail("Acesso negado.", 403);
+   if (method === "GET") return MANAGERS.includes(actor.perfil) ? reply({...(await rankingConfig(env, actor.igreja_id)), pode_editar: actor.perfil === "ADMIN", criterios: rankingCriteria((await rankingConfig(env, actor.igreja_id)).desempate_tempo)}) : fail("Acesso negado.", 403);
    if (method === "PUT") return saveRankingConfig(env, actor, req);
    return fail("Método não permitido.", 405);
   }

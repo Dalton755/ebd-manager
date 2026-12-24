@@ -49,8 +49,9 @@ export function difficulty(p, n) {
 
 // Ranking: média dos percentuais (desc) → mais avaliações concluídas (desc) → menor tempo médio (asc).
 // Persistindo o empate, as posições são compartilhadas (1, 1, 3). A ordem de exibição dentro do empate é alfabética.
-export function rankPositions(rows) {
- const key = r => [-(r.media ?? -1), -(r.avaliacoes ?? 0), r.tempo_medio ?? Number.MAX_SAFE_INTEGER];
+// Missão 08: o desempate pelo menor tempo médio é opcional ({tempo: true}); sem ele, prevalece o desempenho pedagógico.
+export function rankPositions(rows, {tempo = false} = {}) {
+ const key = r => [-(r.media ?? -1), -(r.avaliacoes ?? 0), tempo ? r.tempo_medio ?? Number.MAX_SAFE_INTEGER : 0];
  const cmp = (a, b) => { const x = key(a), y = key(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
  const sorted = [...rows].sort((a, b) => cmp(a, b) || String(a.nome ?? "").localeCompare(String(b.nome ?? ""), "pt-BR"));
  let position = 0;

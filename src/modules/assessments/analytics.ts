@@ -55,7 +55,7 @@ export type Options = {
   avaliacoes: Array<{ id: string; nome: string }>; alunos: Array<{ id: string; nome: string }>; escopo_igreja: boolean;
 };
 export type RankingVisibility = "OCULTO" | "POSICAO_PROPRIA" | "TOP_ANONIMO" | "COMPLETO";
-export type RankingConfig = { habilitado: boolean; visibilidade_alunos: RankingVisibility; posicoes: number; pode_editar?: boolean; criterios?: string[] };
+export type RankingConfig = { habilitado: boolean; visibilidade_alunos: RankingVisibility; posicoes: number; desempate_tempo?: boolean; pode_editar?: boolean; criterios?: string[] };
 export type RankingType = "igreja" | "avaliacao" | "classe" | "trimestre" | "periodo";
 export type RankingRow = { posicao: number; aluno_id?: string; nome: string; classe?: string | null; media: number; avaliacoes: number; tempo_medio?: number | null; empatado: boolean; voce?: boolean };
 export type Ranking = {

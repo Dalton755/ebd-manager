@@ -32,6 +32,8 @@ export const MENU = [
  {chave: "resultados", titulo: "Resultados", missao: 6, perfis: [...MANAGER_ROLES, "ALUNO"]},
  {chave: "analises", titulo: "Inteligência pedagógica", missao: 7, perfis: MANAGER_ROLES},
  {chave: "ranking", titulo: "Ranking", missao: 7, perfis: [...MANAGER_ROLES, "ALUNO"]},
+ {chave: "notificacoes", titulo: "Notificações", missao: 8, perfis: [...MANAGER_ROLES, "ALUNO"]},
+ {chave: "automacoes", titulo: "Automações e diagnóstico", missao: 8, perfis: CHURCH_WIDE_ROLES},
  {chave: "historico", titulo: "Histórico", missao: 1, perfis: [...MANAGER_ROLES, "ALUNO"]}
 ];
 

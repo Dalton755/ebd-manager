@@ -113,9 +113,11 @@ export async function gradeAttempt(env, church, attempt) {
 // Executada a cada requisição (como syncSchedules/syncAttempts): corrige entregas novas e registra divulgações alcançadas.
 export async function syncGrading(env, church) {
  const pending = (await env.DB.prepare("SELECT * FROM avaliacao_tentativas WHERE igreja_id=? AND status IN " + FINISHED + " AND correcao_status IS NULL ORDER BY finalizada_em LIMIT 25").bind(church).all()).results;
- for (const t of pending) await gradeAttempt(env, church, t);
+ let corrigidas = 0;
+ for (const t of pending) if (await gradeAttempt(env, church, t)) corrigidas++;
  const now = new Date().toISOString();
- await env.DB.prepare("UPDATE avaliacao_resultados SET publicado_em=? WHERE igreja_id=? AND publicado_em IS NULL AND status='FINAL' AND EXISTS (SELECT 1 FROM avaliacoes a WHERE a.id=avaliacao_resultados.avaliacao_id AND a.igreja_id=avaliacao_resultados.igreja_id AND " + RELEASE_REACHED_SQL("?") + ")").bind(now, church, now).run();
+ const published = await env.DB.prepare("UPDATE avaliacao_resultados SET publicado_em=? WHERE igreja_id=? AND publicado_em IS NULL AND status='FINAL' AND EXISTS (SELECT 1 FROM avaliacoes a WHERE a.id=avaliacao_resultados.avaliacao_id AND a.igreja_id=avaliacao_resultados.igreja_id AND " + RELEASE_REACHED_SQL("?") + ")").bind(now, church, now).run();
+ return {corrigidas, divulgadas: published?.meta?.changes ?? 0, pendentes: pending.length};
 }
 
 // ---------- Permissões ----------

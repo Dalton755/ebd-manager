@@ -67,7 +67,7 @@ test("escopo e menu retornados conforme o perfil", async () => {
   assert.equal(sup.trimestres.length, 1);
   const aluno = (await call("aluno1", "GET", "/api/avaliacoes/escopo")).body;
   assert.equal(aluno.capacidades.criar, false);
-  assert.deepEqual(aluno.menu.map(m => m.chave), ["disponiveis", "calendario", "andamento", "resultados", "historico"]);
+  assert.deepEqual(aluno.menu.map(m => m.chave), ["disponiveis", "calendario", "andamento", "resultados", "notificacoes", "historico"]);
  } finally { db.close(); }
 });
 

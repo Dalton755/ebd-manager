@@ -24,9 +24,13 @@
     }
   ],
   "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "ebd-manager-media-hml" }],
-  // Sem Cron Trigger, sem service binding do Kerygma e sem chaves do Asaas: nenhum lembrete ou cobrança real sai daqui.
+  // Missão 08: Cron Trigger a cada minuto para o motor de automações das avaliações. Com ENVIRONMENT=hml o handler
+  // agendado roda somente as automações de avaliações: lembretes de aulas, campanhas, Kerygma e cobranças continuam
+  // desligados aqui (sem service binding do Kerygma e sem chaves do Asaas).
+  "triggers": { "crons": ["* * * * *"] },
   "vars": {
     "ENVIRONMENT": "hml",
-    "APP_ORIGIN": "__APP_ORIGIN__"
+    "APP_ORIGIN": "__APP_ORIGIN__",
+    "AVALIACOES_AUTOMACOES": "1"
   }
 }

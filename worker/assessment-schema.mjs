@@ -294,12 +294,25 @@ export const ASSESSMENT_COLUMNS_M07 = [
  ["avaliacao_configuracoes", "ranking_posicoes", "INTEGER NOT NULL DEFAULT 10 CHECK(ranking_posicoes BETWEEN 3 AND 100)"]
 ];
 
-export const ASSESSMENT_COLUMNS = [...ASSESSMENT_COLUMNS_M02, ...ASSESSMENT_COLUMNS_M04, ...ASSESSMENT_COLUMNS_M06, ...ASSESSMENT_COLUMNS_M07];
+// Missão 08: lembretes por igreja, ranking (desempate por tempo opcional), exportação por professores
+// e a classe em que o aluno realizou cada tentativa (histórico preservado após transferências).
+export const ASSESSMENT_COLUMNS_M08 = [
+ ["avaliacao_configuracoes", "lembrete_24h", "INTEGER NOT NULL DEFAULT 1 CHECK(lembrete_24h IN (0,1))"],
+ ["avaliacao_configuracoes", "lembrete_2h", "INTEGER NOT NULL DEFAULT 1 CHECK(lembrete_2h IN (0,1))"],
+ ["avaliacao_configuracoes", "lembrete_30min", "INTEGER NOT NULL DEFAULT 1 CHECK(lembrete_30min IN (0,1))"],
+ ["avaliacao_configuracoes", "ranking_desempate_tempo", "INTEGER NOT NULL DEFAULT 0 CHECK(ranking_desempate_tempo IN (0,1))"],
+ ["avaliacao_configuracoes", "exportacao_professores", "INTEGER NOT NULL DEFAULT 0 CHECK(exportacao_professores IN (0,1))"],
+ ["avaliacao_tentativas", "classe_id", "TEXT"],
+ ["avaliacao_tentativas", "classe_origem", "TEXT CHECK(classe_origem IS NULL OR classe_origem IN ('REGISTRADA','EVIDENCIA_CLASSE_UNICA','EVIDENCIA_PRESENCA','INDETERMINADA'))"]
+];
+
+export const ASSESSMENT_COLUMNS = [...ASSESSMENT_COLUMNS_M02, ...ASSESSMENT_COLUMNS_M04, ...ASSESSMENT_COLUMNS_M06, ...ASSESSMENT_COLUMNS_M07, ...ASSESSMENT_COLUMNS_M08];
 const addColumn = ([table, column, definition]) => "ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition;
 export const ASSESSMENT_COLUMN_STATEMENTS = ASSESSMENT_COLUMNS_M02.map(addColumn);
 export const ASSESSMENT_COLUMN_STATEMENTS_M04 = ASSESSMENT_COLUMNS_M04.map(addColumn);
 export const ASSESSMENT_COLUMN_STATEMENTS_M06 = ASSESSMENT_COLUMNS_M06.map(addColumn);
 export const ASSESSMENT_COLUMN_STATEMENTS_M07 = ASSESSMENT_COLUMNS_M07.map(addColumn);
+export const ASSESSMENT_COLUMN_STATEMENTS_M08 = ASSESSMENT_COLUMNS_M08.map(addColumn);
 
 export const ASSESSMENT_INDEXES_M02 = [
  "CREATE INDEX IF NOT EXISTS idx_avaliacao_questoes_banco_lista ON avaliacao_questoes(igreja_id,no_banco,arquivada_em,updated_at)",
@@ -470,6 +483,144 @@ export const ASSESSMENT_ANALYTICS_INDEXES = [
  "CREATE INDEX IF NOT EXISTS idx_avaliacao_correcao_itens_tentativa ON avaliacao_correcao_itens(igreja_id,tentativa_id)"
 ];
 
+// Missão 08: fila persistente de notificações, preferências, público na data do encerramento,
+// execuções do motor de automações e trava contra execuções concorrentes.
+// Versionada em d1/migrations/0021_avaliacoes_notificacoes.sql.
+export const ASSESSMENT_AUTOMATION_SCHEMA = [
+`CREATE TABLE IF NOT EXISTS avaliacao_notificacoes_fila (
+ id TEXT PRIMARY KEY NOT NULL,
+ igreja_id TEXT NOT NULL REFERENCES igrejas(id),
+ pessoa_id TEXT NOT NULL,
+ tipo TEXT NOT NULL,
+ categoria TEXT NOT NULL CHECK(categoria IN ('AVALIACOES','LEMBRETES','RESULTADOS','ALTERACOES','CORRECOES','RESUMOS','TESTE')),
+ entidade_tipo TEXT,
+ entidade_id TEXT,
+ titulo TEXT NOT NULL CHECK(length(titulo)<=120),
+ mensagem TEXT NOT NULL CHECK(length(mensagem)<=600),
+ url TEXT NOT NULL DEFAULT '/avaliacoes',
+ detalhes_json TEXT NOT NULL DEFAULT '{}',
+ agendada_para TEXT NOT NULL,
+ expira_em TEXT,
+ status TEXT NOT NULL DEFAULT 'PENDENTE' CHECK(status IN ('PENDENTE','PROCESSANDO','ENVIADA','FALHA','CANCELADA','IGNORADA')),
+ tentativas INTEGER NOT NULL DEFAULT 0 CHECK(tentativas>=0),
+ max_tentativas INTEGER NOT NULL DEFAULT 5 CHECK(max_tentativas BETWEEN 1 AND 10),
+ proxima_tentativa_em TEXT,
+ processando_desde TEXT,
+ lote_id TEXT,
+ processada_em TEXT,
+ motivo_falha TEXT,
+ chave_idempotencia TEXT NOT NULL UNIQUE,
+ canal_interno TEXT CHECK(canal_interno IS NULL OR canal_interno IN ('ENTREGUE','DESATIVADO')),
+ canal_push TEXT CHECK(canal_push IS NULL OR canal_push IN ('ACEITO','SEM_DISPOSITIVO','DESATIVADO','RECUSADO','FALHA','NAO_CONFIGURADO')),
+ notificacao_id TEXT,
+ push_aceito_em TEXT,
+ recebida_em TEXT,
+ aberta_em TEXT,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+)`,
+"CREATE INDEX IF NOT EXISTS idx_av_fila_processamento ON avaliacao_notificacoes_fila(status,agendada_para)",
+"CREATE INDEX IF NOT EXISTS idx_av_fila_igreja ON avaliacao_notificacoes_fila(igreja_id,status,created_at)",
+"CREATE INDEX IF NOT EXISTS idx_av_fila_pessoa ON avaliacao_notificacoes_fila(igreja_id,pessoa_id,created_at)",
+"CREATE INDEX IF NOT EXISTS idx_av_fila_notificacao ON avaliacao_notificacoes_fila(notificacao_id)",
+`CREATE TABLE IF NOT EXISTS avaliacao_notificacao_preferencias (
+ igreja_id TEXT NOT NULL REFERENCES igrejas(id),
+ pessoa_id TEXT NOT NULL,
+ avaliacoes INTEGER NOT NULL DEFAULT 1 CHECK(avaliacoes IN (0,1)),
+ lembretes INTEGER NOT NULL DEFAULT 1 CHECK(lembretes IN (0,1)),
+ resultados INTEGER NOT NULL DEFAULT 1 CHECK(resultados IN (0,1)),
+ correcoes INTEGER NOT NULL DEFAULT 1 CHECK(correcoes IN (0,1)),
+ entregas INTEGER NOT NULL DEFAULT 1 CHECK(entregas IN (0,1)),
+ resumo_diario INTEGER NOT NULL DEFAULT 1 CHECK(resumo_diario IN (0,1)),
+ resumo_semanal INTEGER NOT NULL DEFAULT 1 CHECK(resumo_semanal IN (0,1)),
+ horario_preferencial TEXT NOT NULL DEFAULT '07:00' CHECK(length(horario_preferencial)=5),
+ silencio_inicio TEXT CHECK(silencio_inicio IS NULL OR length(silencio_inicio)=5),
+ silencio_fim TEXT CHECK(silencio_fim IS NULL OR length(silencio_fim)=5),
+ push INTEGER NOT NULL DEFAULT 1 CHECK(push IN (0,1)),
+ interna INTEGER NOT NULL DEFAULT 1 CHECK(interna IN (0,1)),
+ push_recusado_em TEXT,
+ updated_at TEXT NOT NULL,
+ PRIMARY KEY (igreja_id,pessoa_id)
+)`,
+`CREATE TABLE IF NOT EXISTS avaliacao_publico_historico (
+ igreja_id TEXT NOT NULL REFERENCES igrejas(id),
+ avaliacao_id TEXT NOT NULL,
+ pessoa_id TEXT NOT NULL,
+ classe_id TEXT,
+ registrado_em TEXT NOT NULL,
+ PRIMARY KEY (avaliacao_id,pessoa_id)
+)`,
+"CREATE INDEX IF NOT EXISTS idx_av_publico_historico_igreja ON avaliacao_publico_historico(igreja_id,avaliacao_id)",
+`CREATE TABLE IF NOT EXISTS automacao_execucoes (
+ id TEXT PRIMARY KEY NOT NULL,
+ origem TEXT NOT NULL CHECK(origem IN ('CRON','MANUAL','TESTE')),
+ agendada_para TEXT,
+ iniciada_em TEXT NOT NULL,
+ concluida_em TEXT,
+ duracao_ms INTEGER,
+ atraso_ms INTEGER,
+ status TEXT NOT NULL DEFAULT 'EXECUTANDO' CHECK(status IN ('EXECUTANDO','CONCLUIDA','PARCIAL','ERRO','IGNORADA')),
+ resumo_json TEXT NOT NULL DEFAULT '{}',
+ erro TEXT
+)`,
+"CREATE INDEX IF NOT EXISTS idx_automacao_execucoes_inicio ON automacao_execucoes(iniciada_em)",
+`CREATE TABLE IF NOT EXISTS automacao_travas (
+ nome TEXT PRIMARY KEY NOT NULL,
+ dono TEXT,
+ expira_em TEXT NOT NULL
+)`,
+`CREATE TABLE IF NOT EXISTS automacao_estado (
+ chave TEXT PRIMARY KEY NOT NULL,
+ valor TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+)`,
+"CREATE INDEX IF NOT EXISTS idx_avaliacao_eventos_tipo ON avaliacao_eventos(tipo,created_at)",
+"CREATE INDEX IF NOT EXISTS idx_avaliacao_resultados_publicacao ON avaliacao_resultados(publicado_em)",
+"CREATE INDEX IF NOT EXISTS idx_avaliacoes_encerramento ON avaliacoes(status,encerra_em)",
+"CREATE INDEX IF NOT EXISTS idx_avaliacao_tentativas_status_correcao ON avaliacao_tentativas(status,correcao_status)"
+];
+
+// Estruturas de notificação já usadas pelo Push existente (push-preview.mjs e campaigns-preview.mjs), que no banco
+// de produção foram criadas fora das migrations. CREATE IF NOT EXISTS com a mesma definição: não altera bancos que já as têm.
+export const NOTIFICATION_SUPPORT_SCHEMA = [
+`CREATE TABLE IF NOT EXISTS notificacoes_preferencias (
+  igreja_id TEXT NOT NULL REFERENCES igrejas(id),
+  pessoa_id TEXT NOT NULL REFERENCES pessoas(id),
+  tipo TEXT NOT NULL,
+  ativo INTEGER NOT NULL DEFAULT 1 CHECK(ativo IN (0,1)),
+  atualizado_em TEXT NOT NULL,
+  PRIMARY KEY (igreja_id,pessoa_id,tipo)
+)`,
+`CREATE TABLE IF NOT EXISTS notificacoes_push_envios (
+  id TEXT PRIMARY KEY NOT NULL,
+  igreja_id TEXT NOT NULL REFERENCES igrejas(id),
+  pessoa_id TEXT NOT NULL REFERENCES pessoas(id),
+  notificacao_id TEXT NOT NULL,
+  campanha_id TEXT,
+  dispositivo_hash TEXT,
+  status TEXT NOT NULL,
+  codigo_http INTEGER,
+  criado_em TEXT NOT NULL
+)`,
+`CREATE TABLE IF NOT EXISTS notificacoes_campanha_destinatarios (
+  campanha_id TEXT NOT NULL,
+  pessoa_id TEXT NOT NULL REFERENCES pessoas(id),
+  notificacao_id TEXT NOT NULL UNIQUE,
+  PRIMARY KEY (campanha_id,pessoa_id)
+)`,
+"CREATE INDEX IF NOT EXISTS idx_push_envios_igreja ON notificacoes_push_envios(igreja_id,criado_em)"
+];
+
+// Classe em que cada tentativa antiga foi realizada, somente com evidência confiável (não inventa vínculos):
+// 1) avaliação aplicada a uma única classe: a regra de elegibilidade exigia que o aluno estivesse nela ao iniciar;
+// 2) presença validada ou pendente em aula de exatamente uma das classes da avaliação, até 7 dias da tentativa.
+// O restante fica marcado como INDETERMINADA. Só preenche linhas com classe_origem nula (idempotente).
+export const ASSESSMENT_CLASS_BACKFILL = [
+"UPDATE avaliacao_tentativas SET classe_id=(SELECT ac.classe_id FROM avaliacao_classes ac WHERE ac.avaliacao_id=avaliacao_tentativas.avaliacao_id AND ac.igreja_id=avaliacao_tentativas.igreja_id),classe_origem='EVIDENCIA_CLASSE_UNICA' WHERE classe_origem IS NULL AND (SELECT count(*) FROM avaliacao_classes ac WHERE ac.avaliacao_id=avaliacao_tentativas.avaliacao_id AND ac.igreja_id=avaliacao_tentativas.igreja_id)=1",
+"UPDATE avaliacao_tentativas SET classe_id=(SELECT min(au.classe_id) FROM presencas pr JOIN aulas au ON au.id=pr.aula_id WHERE pr.pessoa_id=avaliacao_tentativas.pessoa_id AND pr.igreja_id=avaliacao_tentativas.igreja_id AND pr.status_validacao<>'REJEITADO' AND pr.data BETWEEN date(avaliacao_tentativas.iniciada_em,'-7 days') AND date(avaliacao_tentativas.iniciada_em,'+7 days') AND au.classe_id IN (SELECT ac.classe_id FROM avaliacao_classes ac WHERE ac.avaliacao_id=avaliacao_tentativas.avaliacao_id AND ac.igreja_id=avaliacao_tentativas.igreja_id)),classe_origem='EVIDENCIA_PRESENCA' WHERE classe_origem IS NULL AND (SELECT count(DISTINCT au.classe_id) FROM presencas pr JOIN aulas au ON au.id=pr.aula_id WHERE pr.pessoa_id=avaliacao_tentativas.pessoa_id AND pr.igreja_id=avaliacao_tentativas.igreja_id AND pr.status_validacao<>'REJEITADO' AND pr.data BETWEEN date(avaliacao_tentativas.iniciada_em,'-7 days') AND date(avaliacao_tentativas.iniciada_em,'+7 days') AND au.classe_id IN (SELECT ac.classe_id FROM avaliacao_classes ac WHERE ac.avaliacao_id=avaliacao_tentativas.avaliacao_id AND ac.igreja_id=avaliacao_tentativas.igreja_id))=1",
+"UPDATE avaliacao_tentativas SET classe_origem='INDETERMINADA' WHERE classe_origem IS NULL"
+];
+
 let ready = false;
 
 async function ensureColumns(env) {
@@ -484,7 +635,7 @@ async function ensureColumns(env) {
   try { await env.DB.prepare("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition).run(); }
   catch (e) { if (!/duplicate column/i.test(String(e?.message))) throw e; } // outra instância já adicionou
  }
- await env.DB.batch([...ASSESSMENT_INDEXES_M02, ...ASSESSMENT_IMPORT_SCHEMA, ...ASSESSMENT_LIFECYCLE_SCHEMA, ...ASSESSMENT_GRADING_SCHEMA, ...ASSESSMENT_ANALYTICS_INDEXES].map(sql => env.DB.prepare(sql)));
+ await env.DB.batch([...ASSESSMENT_INDEXES_M02, ...ASSESSMENT_IMPORT_SCHEMA, ...ASSESSMENT_LIFECYCLE_SCHEMA, ...ASSESSMENT_GRADING_SCHEMA, ...ASSESSMENT_ANALYTICS_INDEXES, ...ASSESSMENT_AUTOMATION_SCHEMA, ...NOTIFICATION_SUPPORT_SCHEMA].map(sql => env.DB.prepare(sql)));
 }
 
 export async function ensureAssessmentSchema(env) {

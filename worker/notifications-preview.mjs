@@ -1,4 +1,5 @@
 import {getSession} from "./auth-preview.mjs";
+import {categorySql,typesOfCategory,INBOX_CATEGORIES} from "./assessment-notifications-core.mjs";
 const json=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
 export async function notify(env,church,kind,target,tipo,titulo,mensagem,aulaId,url){
  if(!target)return;
@@ -36,8 +37,18 @@ export async function notifications(req,env){
   if(!actor)return json({error:"Acesso não permitido."},403);
   const url=new URL(req.url),p=url.pathname.split("/").filter(Boolean),scope=[actor.igreja_id,actor.id];
   if(req.method==="GET"&&p.length===2){
-   const [rows,count]=await Promise.all([env.DB.prepare("SELECT id,pessoa_id,tipo,titulo,mensagem,aula_id,url,lida,created_at FROM notificacoes WHERE igreja_id=? AND pessoa_id=? ORDER BY created_at DESC,id DESC LIMIT 100").bind(...scope).all(),env.DB.prepare("SELECT COUNT(*) AS total FROM notificacoes WHERE igreja_id=? AND pessoa_id=? AND lida=0").bind(...scope).first()]);
-   return json({items:rows.results.map(r=>({...r,lida:Number(r.lida)===1})),nao_lidas:Number(count.total)});
+   // Missão 08: categoria derivada do tipo, filtro por categoria e somente não lidas, e paginação por cursor (antes de created_at,id).
+   const cat=url.searchParams.get("categoria"),unread=url.searchParams.get("nao_lidas")==="1",before=url.searchParams.get("antes");
+   const limit=Math.min(100,Math.max(10,Number.parseInt(url.searchParams.get("limite")??"100",10)||100));
+   if(cat&&!INBOX_CATEGORIES.includes(cat)&&cat!=="TESTE")return json({error:"Categoria inválida."},400);
+   let where="igreja_id=? AND pessoa_id=?";const args=[...scope];
+   if(cat){const tipos=typesOfCategory(cat);if(cat==="OUTROS"){const known=INBOX_CATEGORIES.filter(c=>c!=="OUTROS").flatMap(typesOfCategory).concat(typesOfCategory("TESTE"));where+=" AND tipo NOT IN ("+known.map(()=>"?").join(",")+")";args.push(...known);}else{where+=" AND tipo IN ("+tipos.map(()=>"?").join(",")+")";args.push(...tipos);}}
+   if(unread)where+=" AND lida=0";
+   if(before){const [at,id]=before.split("|");if(!at||!/^[0-9TZ:.\-]{10,30}$/.test(at)||!/^[a-f0-9-]{1,40}$/i.test(id??""))return json({error:"Cursor inválido."},400);where+=" AND (created_at<? OR (created_at=? AND id<?))";args.push(at,at,id);}
+   const [rows,count,byCat]=await Promise.all([env.DB.prepare("SELECT n.id,n.pessoa_id,n.tipo,n.titulo,n.mensagem,n.aula_id,n.url,n.lida,n.created_at,"+categorySql("n.tipo")+" AS categoria FROM notificacoes n WHERE "+where+" ORDER BY created_at DESC,id DESC LIMIT ?").bind(...args,limit+1).all(),env.DB.prepare("SELECT COUNT(*) AS total FROM notificacoes WHERE igreja_id=? AND pessoa_id=? AND lida=0").bind(...scope).first(),env.DB.prepare("SELECT "+categorySql("n.tipo")+" AS categoria,COUNT(*) AS n FROM notificacoes n WHERE igreja_id=? AND pessoa_id=? AND lida=0 GROUP BY categoria").bind(...scope).all()]);
+   const items=rows.results.slice(0,limit).map(r=>({...r,lida:Number(r.lida)===1}));
+   const last=items.at(-1);
+   return json({items,nao_lidas:Number(count.total),nao_lidas_por_categoria:Object.fromEntries(byCat.results.map(r=>[r.categoria,r.n])),proximo:rows.results.length>limit&&last?last.created_at+"|"+last.id:null});
   }
   if(req.method==="POST"&&p.length===3&&p[2]==="read"){
    if(req.headers.get("Origin")!==url.origin)return json({error:"Origem inválida."},403);

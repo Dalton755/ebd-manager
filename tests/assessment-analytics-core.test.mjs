@@ -18,7 +18,7 @@ test("mediana, distribuição em faixas e taxas sem denominador (ausência de da
  assert.equal(r2(undefined), null);
 });
 
-test("ranking: média, depois mais avaliações, depois menor tempo; empate total divide a posição", () => {
+test("ranking: média, depois mais avaliações, depois (opcional) menor tempo; empate total divide a posição", () => {
  const rows = [
   {pessoa_id: "a", nome: "Ana", media: 80, avaliacoes: 2, tempo_medio: 600},
   {pessoa_id: "b", nome: "Bia", media: 80, avaliacoes: 1, tempo_medio: 100},
@@ -27,7 +27,11 @@ test("ranking: média, depois mais avaliações, depois menor tempo; empate tota
   {pessoa_id: "e", nome: "Eva", media: 80, avaliacoes: 2, tempo_medio: 300},
   {pessoa_id: "f", nome: "Fábio", media: 80, avaliacoes: 2, tempo_medio: null}
  ];
- const r = rankPositions(rows);
+ // Missão 08 (padrão): sem desempate por tempo, Ana, Caio, Eva e Fábio dividem o 2º lugar.
+ const pedagogico = rankPositions(rows);
+ assert.deepEqual(pedagogico.map(x => [x.pessoa_id, x.posicao, x.empatado]), [["d", 1, false], ["a", 2, true], ["c", 2, true], ["e", 2, true], ["f", 2, true], ["b", 6, false]]);
+ // Com o desempate opcional pelo menor tempo médio (critério da Missão 07).
+ const r = rankPositions(rows, {tempo: true});
  assert.deepEqual(r.map(x => [x.pessoa_id, x.posicao, x.empatado]), [["d", 1, false], ["c", 2, true], ["e", 2, true], ["a", 4, false], ["f", 5, false], ["b", 6, false]]);
  // Visão do aluno: anonimizada, limitada às posições configuradas, com a própria posição sempre visível.
  const anon = studentRankingView(r, "b", {visibilidade: "TOP_ANONIMO", posicoes: 3});

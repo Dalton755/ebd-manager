@@ -152,7 +152,7 @@ function ConfigPanel({ onSaved }: { onSaved: () => void }) {
   if (!cfg) return <LoadingBlock label="Carregando configuração..." />;
   const save = async () => {
     setSaving(true);
-    try { setCfg(await AnalyticsService.saveRankingConfig({ habilitado: cfg.habilitado, visibilidade_alunos: cfg.visibilidade_alunos, posicoes: cfg.posicoes })); toast.success("Configuração do ranking salva."); onSaved(); }
+    try { setCfg(await AnalyticsService.saveRankingConfig({ habilitado: cfg.habilitado, visibilidade_alunos: cfg.visibilidade_alunos, posicoes: cfg.posicoes, desempate_tempo: !!cfg.desempate_tempo })); toast.success("Configuração do ranking salva."); onSaved(); }
     catch (e) { toast.error(errorText(e)); }
     finally { setSaving(false); }
   };
@@ -161,6 +161,7 @@ function ConfigPanel({ onSaved }: { onSaved: () => void }) {
       <h2 className="flex items-center gap-2 text-base font-bold text-slate-900"><Settings2 size={18} aria-hidden /> Configuração do ranking</h2>
       <div className="divide-y divide-slate-100 rounded-xl ring-1 ring-slate-200">
         <Toggle label="Ranking habilitado" hint="Desabilitado, somente o administrador consegue visualizar." checked={cfg.habilitado} onChange={v => setCfg({ ...cfg, habilitado: v })} />
+        <Toggle label="Usar o tempo como desempate" hint="Desligado, alunos com o mesmo desempenho pedagógico ficam empatados. Ligado, o menor tempo médio desempata, sempre depois da média e da participação." checked={!!cfg.desempate_tempo} onChange={v => setCfg({ ...cfg, desempate_tempo: v })} />
       </div>
       <fieldset className="space-y-2">
         <legend className="text-sm font-semibold text-slate-700">Visibilidade para alunos</legend>

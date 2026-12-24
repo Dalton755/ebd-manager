@@ -10,12 +10,16 @@ import {pdfText} from "../worker/report-files.mjs";
 const AN = "/api/avaliacoes/analises/";
 const A = id => "/api/avaliacoes/" + id;
 const later = minutes => new Date(Date.now() + minutes * 60000).toISOString();
+// Missão 08: o ranking passou a vir desabilitado para igrejas sem configuração. Estes cenários representam uma igreja
+// que já havia habilitado o ranking (configuração existente, preservada pela migration 0021).
+const enableRanking = db => db.prepare("INSERT INTO avaliacao_configuracoes(igreja_id,ranking_habilitado,updated_at) VALUES (?,1,'x') ON CONFLICT(igreja_id) DO UPDATE SET ranking_habilitado=1").run(IG_A);
 
 // Base conhecida, calculada à mão (ver comentários dos valores esperados).
 async function base() {
  const env = await setup();
  const {db, call, ids} = env;
  assert.equal((await call("adminA", "GET", "/api/avaliacoes/escopo")).status, 200); // cria o esquema
+ enableRanking(db);
  const s3 = addStudent(db, {classe: C1, nome: "Carla"}), s4 = addStudent(db, {classe: C1, nome: "Davi"}), s5 = addStudent(db, {classe: C2, nome: "Elisa"});
  const q = [{tipo: "MULTIPLA_UMA", referencia_biblica: "Gênesis 6:14", alternativas: [{correta: true, texto: "Noé"}, {texto: "Moisés"}]}, {tipo: "VERDADEIRO_FALSO", referencia_biblica: "Gênesis 7:1", alternativas: [{correta: true, texto: "Verdadeiro"}, {texto: "Falso"}]}, {tipo: "DISCURSIVA", referencia_biblica: "Êxodo 3:2"}];
  const a1 = addAssessment(db, {titulo: "Prova de outubro", classes: [C1, C2], autor: ids.prof1, trimestre_id: TRI, liberada_em: "2026-10-05T12:00:00.000Z", encerra_em: "2026-10-06T12:00:00.000Z", questions: q, exibir_ranking: 1});
@@ -171,6 +175,7 @@ async function rankingBase() {
  const env = await setup();
  const {db, call, ids} = env;
  await call("adminA", "GET", "/api/avaliacoes/escopo");
+ enableRanking(db);
  const ra = addAssessment(db, {titulo: "Ranking A", classes: [C1, C2], autor: ids.prof1, exibir_ranking: 1, liberada_em: "2026-10-01T12:00:00.000Z", encerra_em: "2026-10-02T12:00:00.000Z"});
  const rb = addAssessment(db, {titulo: "Ranking B", classes: [C1, C2], autor: ids.prof1, exibir_ranking: 0, liberada_em: "2026-11-01T12:00:00.000Z", encerra_em: "2026-11-02T12:00:00.000Z"});
  const rc = addAssessment(db, {titulo: "Ranking oculto", classes: [C1], autor: ids.prof1, exibir_ranking: 1, divulgacao_modo: "MANUAL", liberada_em: "2026-11-05T12:00:00.000Z", encerra_em: "2026-11-06T12:00:00.000Z"});
@@ -193,8 +198,17 @@ test("ranking: critérios de desempate documentados, posições compartilhadas, 
   const r = await call("adminA", "GET", "/api/avaliacoes/ranking?tipo=igreja");
   assert.equal(r.status, 200, JSON.stringify(r.body));
   // Staff: todas as avaliações finais (inclusive B e a oculta) → Bia tem 80 e 100 = 90.
-  assert.deepEqual(r.body.itens.map(x => [x.nome, x.posicao, x.media, x.avaliacoes]), [["Davi", 1, 100, 1], ["Bia", 2, 90, 2], ["Caio", 3, 80, 2], ["Eva", 3, 80, 2], ["Ana", 5, 80, 2]]);
-  assert.ok(r.body.criterios.length >= 5); assert.equal(r.body.podio.length, 4, "empate no 3º lugar mostra os dois no pódio");
+  // Missão 08: sem o desempate por tempo (padrão), Ana, Caio e Eva (80%, 2 avaliações) dividem o 3º lugar.
+  assert.deepEqual(r.body.itens.map(x => [x.nome, x.posicao, x.media, x.avaliacoes]), [["Davi", 1, 100, 1], ["Bia", 2, 90, 2], ["Ana", 3, 80, 2], ["Caio", 3, 80, 2], ["Eva", 3, 80, 2]]);
+  assert.ok(r.body.criterios.length >= 5); assert.equal(r.body.podio.length, 5, "empate no 3º lugar mostra todos no pódio");
+  assert.ok(!r.body.criterios.some(c => /tempo/.test(c)), "critérios exibidos refletem a configuração");
+  // Com o desempate por tempo habilitado pelo administrador, volta o critério da Missão 07.
+  assert.equal((await call("adminA", "PUT", "/api/avaliacoes/ranking/configuracao", {desempate_tempo: true})).status, 200);
+  const comTempo = await call("adminA", "GET", "/api/avaliacoes/ranking?tipo=igreja");
+  assert.deepEqual(comTempo.body.itens.map(x => [x.nome, x.posicao]), [["Davi", 1], ["Bia", 2], ["Caio", 3], ["Eva", 3], ["Ana", 5]]);
+  assert.ok(comTempo.body.criterios.some(c => /menor tempo/.test(c)));
+  assert.equal((await call("adminA", "PUT", "/api/avaliacoes/ranking/configuracao", {desempate_tempo: "sim"})).status, 400);
+  assert.equal((await call("adminA", "PUT", "/api/avaliacoes/ranking/configuracao", {desempate_tempo: false})).status, 200);
   const porAval = await call("adminA", "GET", "/api/avaliacoes/ranking?tipo=avaliacao&avaliacao_id=" + ra.id);
   assert.deepEqual(porAval.body.itens.map(x => [x.nome, x.posicao]), [["Davi", 1], ["Ana", 2], ["Bia", 3], ["Caio", 4], ["Eva", 5]]);
   const porClasse = await call("adminA", "GET", "/api/avaliacoes/ranking?tipo=classe&classe_id=" + C2);
@@ -205,16 +219,16 @@ test("ranking: critérios de desempate documentados, posições compartilhadas, 
   assert.equal((await call("adminA", "GET", "/api/avaliacoes/ranking?tipo=trimestre")).status, 400);
   assert.equal((await call("adminA", "GET", "/api/avaliacoes/ranking?tipo=outro")).status, 400);
   // Professor vê somente as próprias classes.
-  assert.deepEqual((await call("prof1", "GET", "/api/avaliacoes/ranking")).body.itens.map(x => x.nome), ["Bia", "Eva", "Ana"]);
+  assert.deepEqual((await call("prof1", "GET", "/api/avaliacoes/ranking")).body.itens.map(x => x.nome), ["Bia", "Ana", "Eva"]);
   // Configuração: somente o administrador altera; valores validados; evento auditado.
   assert.equal((await call("superA", "PUT", "/api/avaliacoes/ranking/configuracao", {habilitado: false})).status, 403);
   assert.equal((await call("adminA", "PUT", "/api/avaliacoes/ranking/configuracao", {posicoes: 2})).status, 400);
   assert.equal((await call("adminA", "PUT", "/api/avaliacoes/ranking/configuracao", {visibilidade_alunos: "TODOS"})).status, 400);
   const off = await call("adminA", "PUT", "/api/avaliacoes/ranking/configuracao", {habilitado: false});
-  assert.deepEqual(off.body, {habilitado: false, visibilidade_alunos: "OCULTO", posicoes: 10});
+  assert.deepEqual(off.body, {habilitado: false, visibilidade_alunos: "OCULTO", posicoes: 10, desempate_tempo: false});
   assert.equal((await call("prof1", "GET", "/api/avaliacoes/ranking")).status, 403, "desabilitado: professor não acessa");
   assert.equal((await call("adminA", "GET", "/api/avaliacoes/ranking")).status, 200, "administrador continua vendo para conferir");
-  assert.equal(db.prepare("SELECT count(*) n FROM avaliacao_eventos WHERE tipo='RANKING_CONFIGURADO'").get().n, 1);
+  assert.equal(db.prepare("SELECT count(*) n FROM avaliacao_eventos WHERE tipo='RANKING_CONFIGURADO'").get().n, 3);
   void ids; void st;
  } finally { db.close(); }
 });

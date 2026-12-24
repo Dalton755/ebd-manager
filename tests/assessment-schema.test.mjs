@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 import {createD1} from "./helpers/d1-sqlite.mjs";
 import {ASSESSMENT_SCHEMA, ASSESSMENT_TABLES, ensureAssessmentSchema, resetAssessmentSchemaCache} from "../worker/assessment-schema.mjs";
 
-const BASE = ["0001_core.sql", "0004_lessons.sql"];
+const BASE = ["0001_core.sql", "0004_lessons.sql", "0008_attendance.sql"];
 const schemaOf = db => db.prepare("SELECT type,name,sql FROM sqlite_master WHERE name LIKE '%avaliac%' ORDER BY name").all();
 
 test("migração versionada 0015 é idêntica ao esquema aplicado pelo Worker", () => {
@@ -66,7 +66,7 @@ test("migração 0016 só adiciona colunas e índices, e equivale à autoatualiz
  assert.doesNotMatch(file, /^\s*(DROP|DELETE|UPDATE|INSERT|REPLACE)\b/im);
  assert.doesNotMatch(file, /DROP COLUMN|RENAME/i);
  const columns = db => ["avaliacoes", "avaliacao_questoes"].map(t => db.prepare("PRAGMA table_info(" + t + ")").all().map(c => [c.name, c.type, c.notnull, c.dflt_value]));
- const a = createD1([...BASE, "0015_avaliacoes.sql", "0016_avaliacoes_questoes.sql", "0017_avaliacoes_importacoes.sql", "0018_avaliacoes_ciclo.sql", "0019_avaliacoes_correcao.sql", "0020_avaliacoes_analises.sql"]);
+ const a = createD1([...BASE, "0015_avaliacoes.sql", "0016_avaliacoes_questoes.sql", "0017_avaliacoes_importacoes.sql", "0018_avaliacoes_ciclo.sql", "0019_avaliacoes_correcao.sql", "0020_avaliacoes_analises.sql", "0021_avaliacoes_notificacoes.sql"]);
  const b = createD1([...BASE, "0015_avaliacoes.sql"]);
  b.db.exec("INSERT INTO igrejas(id,nome) VALUES ('ig','Igreja')");
  b.db.exec("INSERT INTO pessoas(id,igreja_id,nome,email,perfil,status) VALUES ('p1','ig','Prof','p1@x','PROFESSOR','ATIVO')");
@@ -89,7 +89,7 @@ test("migração 0017 só cria a tabela de importações e equivale à autoatual
  }
  assert.doesNotMatch(file, /^\s*(DROP|DELETE|UPDATE|ALTER|INSERT|REPLACE)\b/im);
  const all = ["0015_avaliacoes.sql", "0016_avaliacoes_questoes.sql"];
- const a = createD1([...BASE, ...all, "0017_avaliacoes_importacoes.sql", "0018_avaliacoes_ciclo.sql", "0019_avaliacoes_correcao.sql", "0020_avaliacoes_analises.sql"]);
+ const a = createD1([...BASE, ...all, "0017_avaliacoes_importacoes.sql", "0018_avaliacoes_ciclo.sql", "0019_avaliacoes_correcao.sql", "0020_avaliacoes_analises.sql", "0021_avaliacoes_notificacoes.sql"]);
  const b = createD1([...BASE, ...all]);
  resetAssessmentSchemaCache();
  await ensureAssessmentSchema({DB: b.DB});
@@ -130,7 +130,7 @@ test("migração 0018 só adiciona colunas, tabelas, índices e gatilhos, preser
  const b = createD1([...BASE, ...prev]);
  resetAssessmentSchemaCache();
  await ensureAssessmentSchema({DB: b.DB});
- const c = createD1([...BASE, ...prev, "0018_avaliacoes_ciclo.sql", "0019_avaliacoes_correcao.sql", "0020_avaliacoes_analises.sql"]);
+ const c = createD1([...BASE, ...prev, "0018_avaliacoes_ciclo.sql", "0019_avaliacoes_correcao.sql", "0020_avaliacoes_analises.sql", "0021_avaliacoes_notificacoes.sql"]);
  assert.deepEqual(schemaOf(c.db), schemaOf(b.db));
  const cols = db => ["avaliacoes", "avaliacao_tentativas", "avaliacao_configuracoes"].map(t => db.prepare("PRAGMA table_info(" + t + ")").all().map(x => [x.name, x.type, x.notnull, x.dflt_value]));
  assert.deepEqual(cols(c.db), cols(b.db));
@@ -190,7 +190,7 @@ test("migração 0019 só adiciona colunas, tabelas, índices e gatilhos, preser
  const b = createD1([...BASE, ...prev]);
  resetAssessmentSchemaCache();
  await ensureAssessmentSchema({DB: b.DB});
- const c = createD1([...BASE, ...prev, "0019_avaliacoes_correcao.sql", "0020_avaliacoes_analises.sql"]);
+ const c = createD1([...BASE, ...prev, "0019_avaliacoes_correcao.sql", "0020_avaliacoes_analises.sql", "0021_avaliacoes_notificacoes.sql"]);
  assert.deepEqual(schemaOf(c.db), schemaOf(b.db));
  const cols = db => ["avaliacoes", "avaliacao_tentativas", "avaliacao_resultados"].map(t => db.prepare("PRAGMA table_info(" + t + ")").all().map(x => [x.name, x.type, x.notnull, x.dflt_value]));
  assert.deepEqual(cols(c.db), cols(b.db));
@@ -218,9 +218,41 @@ test("migração 0020 só adiciona colunas com padrão e índices, preserva dado
  const b = createD1([...BASE, ...prev]);
  resetAssessmentSchemaCache();
  await ensureAssessmentSchema({DB: b.DB});
- const c = createD1([...BASE, ...prev, "0020_avaliacoes_analises.sql"]);
+ const c = createD1([...BASE, ...prev, "0020_avaliacoes_analises.sql", "0021_avaliacoes_notificacoes.sql"]);
  assert.deepEqual(schemaOf(c.db), schemaOf(b.db));
  resetAssessmentSchemaCache();
  await ensureAssessmentSchema({DB: b.DB});
  a.db.close(); b.db.close(); c.db.close(); resetAssessmentSchemaCache();
+});
+
+test("migração 0021 só adiciona colunas com padrão, tabelas e índices novos, preserva dados e preenche a classe histórica só com evidência", async () => {
+ const {ASSESSMENT_COLUMN_STATEMENTS_M08, ASSESSMENT_AUTOMATION_SCHEMA, NOTIFICATION_SUPPORT_SCHEMA, ASSESSMENT_CLASS_BACKFILL} = await import("../worker/assessment-schema.mjs");
+ const file = readFileSync(new URL("../d1/migrations/0021_avaliacoes_notificacoes.sql", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+ for (const statement of [...ASSESSMENT_COLUMN_STATEMENTS_M08, ...ASSESSMENT_AUTOMATION_SCHEMA, ...NOTIFICATION_SUPPORT_SCHEMA, ...ASSESSMENT_CLASS_BACKFILL]) assert.ok(file.includes(statement), "instrução ausente: " + statement.slice(0, 60));
+ for (const s of ASSESSMENT_COLUMN_STATEMENTS_M08) assert.match(s, /^ALTER TABLE \w+ ADD COLUMN \w+ /);
+ for (const s of [...ASSESSMENT_AUTOMATION_SCHEMA, ...NOTIFICATION_SUPPORT_SCHEMA]) assert.match(s, /^CREATE (TABLE|INDEX) IF NOT EXISTS /);
+ for (const s of ASSESSMENT_CLASS_BACKFILL) assert.match(s, /WHERE classe_origem IS NULL/, "só preenche colunas novas ainda vazias");
+ assert.doesNotMatch(file, /^\s*(DROP|DELETE|REPLACE|INSERT)\b/im, "nada é removido nem inserido");
+ const prev = ["0015_avaliacoes.sql", "0016_avaliacoes_questoes.sql", "0017_avaliacoes_importacoes.sql", "0018_avaliacoes_ciclo.sql", "0019_avaliacoes_correcao.sql", "0020_avaliacoes_analises.sql"];
+ const a = createD1([...BASE, ...prev]);
+ a.db.exec("PRAGMA foreign_keys=OFF; INSERT INTO igrejas(id,nome) VALUES ('ig','A'); INSERT INTO classes(id,igreja_id,nome,codigo_acesso) VALUES ('c1','ig','C1','11111111'),('c2','ig','C2','22222222'),('c3','ig','C3','33333333');"
+  + "INSERT INTO pessoas(id,igreja_id,classe_id,nome,email,perfil) VALUES ('s1','ig','c3','S1','s1@x','ALUNO'),('s2','ig','c1','S2','s2@x','ALUNO'),('s3','ig','c1','S3','s3@x','ALUNO');"
+  + "INSERT INTO avaliacao_configuracoes(igreja_id,ranking_visivel_alunos,ranking_habilitado,updated_at) VALUES ('ig','COMPLETO',1,'x');"
+  + "INSERT INTO avaliacoes(id,igreja_id,titulo,status,criado_por,atualizado_por,created_at,updated_at) VALUES ('u','ig','Única','ENCERRADA','x','x','x','x'),('m','ig','Duas classes','ENCERRADA','x','x','x','x');"
+  + "INSERT INTO avaliacao_classes(avaliacao_id,igreja_id,classe_id,created_at) VALUES ('u','ig','c1','x'),('m','ig','c1','x'),('m','ig','c2','x');"
+  + "INSERT INTO trimestres(id,igreja_id,numero,ano) VALUES ('t','ig',1,2026); INSERT INTO aulas(id,trimestre_id,classe_id,numero,titulo,data) VALUES ('au','t','c2',1,'Aula','2026-03-01');"
+  + "INSERT INTO presencas(id,igreja_id,pessoa_id,aula_id,data,tipo_registro) VALUES ('pr','ig','s2','au','2026-03-01','CHAMADA');"
+  + "INSERT INTO avaliacao_tentativas(id,igreja_id,avaliacao_id,pessoa_id,numero,status,iniciada_em,created_at,updated_at) VALUES ('t1','ig','u','s1',1,'ENVIADA','2026-03-02T10:00:00.000Z','x','x'),('t2','ig','m','s2',1,'ENVIADA','2026-03-03T10:00:00.000Z','x','x'),('t3','ig','m','s3',1,'ENVIADA','2026-03-03T10:00:00.000Z','x','x');");
+ a.db.exec(file);
+ const rows = Object.fromEntries(a.db.prepare("SELECT id,classe_id,classe_origem FROM avaliacao_tentativas").all().map(r => [r.id, [r.classe_id, r.classe_origem]]));
+ assert.deepEqual(rows.t1, ["c1", "EVIDENCIA_CLASSE_UNICA"], "única classe: classe da avaliação, mesmo com o aluno transferido depois");
+ assert.deepEqual(rows.t2, ["c2", "EVIDENCIA_PRESENCA"], "presença em aula de uma das classes perto da tentativa");
+ assert.deepEqual(rows.t3, [null, "INDETERMINADA"], "sem evidência: não inventa o vínculo");
+ assert.deepEqual({...a.db.prepare("SELECT ranking_habilitado,ranking_visivel_alunos,ranking_desempate_tempo,exportacao_professores,lembrete_24h FROM avaliacao_configuracoes").get()}, {ranking_habilitado: 1, ranking_visivel_alunos: "COMPLETO", ranking_desempate_tempo: 0, exportacao_professores: 0, lembrete_24h: 1}, "configuração existente preservada");
+ assert.throws(() => a.db.exec("INSERT INTO avaliacao_notificacoes_fila(id,igreja_id,pessoa_id,tipo,categoria,titulo,mensagem,agendada_para,status,chave_idempotencia,created_at,updated_at) VALUES ('f','ig','s1','AV_NOVA','AVALIACOES','t','m','x','ENVIANDO','k','x','x')"), /CHECK/);
+ a.db.exec("INSERT INTO avaliacao_notificacoes_fila(id,igreja_id,pessoa_id,tipo,categoria,titulo,mensagem,agendada_para,chave_idempotencia,created_at,updated_at) VALUES ('f','ig','s1','AV_NOVA','AVALIACOES','t','m','x','k','x','x')");
+ assert.throws(() => a.db.exec("INSERT INTO avaliacao_notificacoes_fila(id,igreja_id,pessoa_id,tipo,categoria,titulo,mensagem,agendada_para,chave_idempotencia,created_at,updated_at) VALUES ('g','ig','s1','AV_NOVA','AVALIACOES','t','m','x','k','x','x')"), /UNIQUE/, "chave de idempotência única");
+ for (const sql of ASSESSMENT_CLASS_BACKFILL) a.db.exec(sql); // reaplicar o preenchimento não altera nada
+ assert.deepEqual(a.db.prepare("SELECT id,classe_id,classe_origem FROM avaliacao_tentativas ORDER BY id").all().map(r => [r.classe_id, r.classe_origem]), [["c1", "EVIDENCIA_CLASSE_UNICA"], ["c2", "EVIDENCIA_PRESENCA"], [null, "INDETERMINADA"]]);
+ a.db.close();
 });

@@ -2,7 +2,7 @@ export type AssessmentStatus = "RASCUNHO" | "AGENDADA" | "LIBERADA" | "ENCERRADA
 export type ReleaseMode = "MANUAL" | "AGENDADA";
 export type ResultMode = "IMEDIATA" | "APOS_ENCERRAMENTO" | "MANUAL";
 
-export type MenuKey = "nova" | "importar" | "banco" | "disponiveis" | "calendario" | "andamento" | "correcoes" | "resultados" | "analises" | "ranking" | "historico";
+export type MenuKey = "nova" | "importar" | "banco" | "disponiveis" | "calendario" | "andamento" | "correcoes" | "resultados" | "analises" | "ranking" | "notificacoes" | "automacoes" | "historico";
 
 // Missão 04: situação exibida (DISPONIVEL = status LIBERADA no banco; CANCELADA = ENCERRADA com cancelada_em).
 export type Situation = "RASCUNHO" | "AGENDADA" | "DISPONIVEL" | "ENCERRADA" | "CANCELADA" | "ARQUIVADA";

@@ -319,6 +319,54 @@ try {
  } else {
   console.log("::warning::Leitor bíblico não configurado nesta execução: verificações bíblicas puladas.");
  }
+
+ // Missão 08: notificações e automações. Fica por último: depois da preparação, nenhuma requisição de usuário
+ // às avaliações é feita, para provar que a liberação agendada acontece somente pelo Cron (sem usuários conectados).
+ {
+  const NT = "/api/avaliacoes/notificacoes/";
+  const prefs = await call("aluno", "GET", NT + "preferencias");
+  check("aluno consulta as próprias preferências de notificação", prefs.status === 200 && prefs.body.preferencias?.resultados === 1 && typeof prefs.body.push?.configurado === "boolean", "HTTP " + prefs.status);
+  check("preferências inválidas são recusadas no servidor", (await call("aluno", "PUT", NT + "preferencias", {silencio_inicio: "25:00", silencio_fim: "06:00"})).status === 400 && (await call("aluno", "PUT", NT + "preferencias", {silencio_inicio: "22:00"})).status === 400);
+  const saved = await call("aluno", "PUT", NT + "preferencias", {lembretes: true, interna: true});
+  check("aluno salva preferências", saved.status === 200 && saved.body.preferencias?.salvo === true);
+  const test1 = await call("aluno", "POST", NT + "teste", {});
+  const test2 = await call("aluno", "POST", NT + "teste", {});
+  check("notificação de teste entregue na caixa interna e limitada a uma a cada 30 s", test1.status === 200 && test1.body.canal_interno === "ENTREGUE" && test1.body.status === "ENVIADA" && test2.status === 429, "HTTP " + test1.status + "/" + test2.status + " " + (test1.body.motivo_falha ?? ""));
+  const inbox = await fetch(target + "/api/notifications", {headers: {Cookie: "__Host-ebd_session=" + tokens.aluno}}).then(r => r.json());
+  check("central de notificações mostra o teste com categoria", inbox.items?.some(i => i.id === test1.body.id && i.categoria === "TESTE"));
+  check("destino de notificação de outra pessoa não é revelado", (await call("aluno2", "GET", NT + "destino?id=" + test1.body.id)).status === 404);
+  const diag = await call("admin", "GET", "/api/avaliacoes/automacoes/diagnostico");
+  check("diagnóstico operacional para o administrador, sem segredos", diag.status === 200 && !!diag.body.cron?.proxima_prevista && typeof diag.body.fila?.por_status?.PENDENTE === "number" && !/PUSH_VAPID|endpoint|p256dh|"auth"|token/i.test(JSON.stringify(diag.body)), "HTTP " + diag.status);
+  check("professor e aluno não acessam o diagnóstico; reprocessar exige administrador e confirmação", (await call("prof", "GET", "/api/avaliacoes/automacoes/diagnostico")).status === 403 && (await call("aluno", "GET", "/api/avaliacoes/automacoes/diagnostico")).status === 403 && (await call("super", "POST", "/api/avaliacoes/automacoes/reprocessar", {confirmacao: true})).status === 403 && (await call("admin", "POST", "/api/avaliacoes/automacoes/reprocessar", {})).status === 400);
+  check("somente o administrador altera lembretes e exportação", (await call("prof", "PUT", NT + "configuracao", {exportacao_professores: true})).status === 403 && (await call("aluno", "GET", NT + "configuracao")).status === 403 && (await call("admin", "GET", NT + "configuracao")).status === 200);
+  // Liberação agendada para daqui a 75 segundos, sem nenhuma requisição posterior às avaliações.
+  const sch = await call("prof", "POST", "/api/avaliacoes", {...input, titulo: "Liberação pelo Cron (teste automático)", modo_liberacao: "AGENDADA", libera_em: later(1.25), encerra_em: later(240)}, {"Idempotency-Key": "smoke-m08-" + Date.now()});
+  const S = "/api/avaliacoes/" + sch.body.id;
+  await call("prof", "POST", S + "/questoes", mc);
+  const sDraft = await call("prof", "GET", S);
+  const sPub = await call("prof", "POST", S + "/publicar", {versao: sDraft.body.versao, confirmacao: true});
+  check("avaliação agendada publicada para liberação automática", sch.status === 201 && sPub.status === 200 && sPub.body.situacao === "AGENDADA", "HTTP " + sch.status + "/" + sPub.status + " " + JSON.stringify(sPub.body.pendencias ?? sPub.body.error ?? ""));
+  const started = Date.now();
+  let st = {};
+  while (Date.now() - started < 240000) {
+   await new Promise(r => setTimeout(r, 15000));
+   if (process.env.SMOKE_TRIGGER_SCHEDULED === "1") await fetch(target + "/cdn-cgi/handler/scheduled?cron=*+*+*+*+*").catch(() => {});
+   st = d1Json("SELECT status,(SELECT json_extract(detalhes_json,'$.origem') FROM avaliacao_eventos WHERE avaliacao_id=a.id AND tipo='LIBERADA_AUTOMATICAMENTE') AS origem,(SELECT count(*) FROM avaliacao_notificacoes_fila WHERE entidade_id=a.id AND tipo='AV_NOVA') AS fila,(SELECT count(*) FROM avaliacao_notificacoes_fila WHERE entidade_id=a.id AND tipo='AV_NOVA' AND status IN ('ENVIADA','IGNORADA')) AS processadas,(SELECT count(*) FROM avaliacao_notificacoes_fila WHERE entidade_id=a.id AND tipo='AV_NOVA' AND canal_interno='ENTREGUE') AS entregues FROM avaliacoes a WHERE a.id=" + q(sch.body.id));
+   if (st.status === "LIBERADA" && st.fila > 0 && st.processadas === st.fila) break;
+  }
+  console.log("::notice::Cron sem usuários: " + JSON.stringify({segundos: Math.round((Date.now() - started) / 1000), ...st}));
+  check("Cron liberou a avaliação agendada sem requisições de usuários", st.status === "LIBERADA" && st.origem === "AUTOMACAO", JSON.stringify(st));
+  check("aviso de nova avaliação enfileirado e processado pelo Cron", st.fila >= 1 && st.processadas === st.fila && st.entregues >= 1, JSON.stringify(st));
+  const box = await fetch(target + "/api/notifications", {headers: {Cookie: "__Host-ebd_session=" + tokens.aluno}}).then(r => r.json());
+  const nova = box.items?.find(i => i.tipo === "AV_NOVA" && i.url === S);
+  check("aluno recebe 'Nova avaliação disponível' com o texto e o link previstos", !!nova && nova.titulo === "Nova avaliação disponível" && /^Uma nova avaliação de .+ está disponível\. Confira o prazo e participe\.$/.test(nova.mensagem));
+  check("aluno de outra classe não recebe o aviso", !((await fetch(target + "/api/notifications", {headers: {Cookie: "__Host-ebd_session=" + tokens.aluno2}}).then(r => r.json())).items ?? []).some(i => i.url === S));
+  const run = d1Json("SELECT origem,status,iniciada_em,duracao_ms FROM automacao_execucoes WHERE origem='CRON' AND status<>'IGNORADA' ORDER BY iniciada_em DESC LIMIT 1");
+  console.log("::notice::Última execução do Cron: " + JSON.stringify(run));
+  check("Cron Trigger executando (última execução há menos de 3 minutos)", !!run && Date.now() - Date.parse(run.iniciada_em) < 180000 && run.status !== "ERRO", JSON.stringify(run));
+  const sLive = await call("prof", "GET", S);
+  if (sLive.body.situacao === "DISPONIVEL") await call("prof", "POST", S + "/encerrar", {versao: sLive.body.versao, confirmacao: true});
+ }
 } catch (e) {
  check("execução do teste", false, e?.message ?? String(e));
 } finally {
