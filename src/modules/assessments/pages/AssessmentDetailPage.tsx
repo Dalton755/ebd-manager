@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import {
-  ArrowLeft, BookOpen, CalendarClock, Clock, Eye, Fingerprint, History, ListChecks, PlayCircle, RefreshCcw, Send, ShieldCheck, Shuffle, Target, Trophy, User, Users,
+  ArrowLeft, BookOpen, CalendarClock, Clock, Eye, Fingerprint, History, ListChecks, RefreshCcw, Send, ShieldCheck, Shuffle, Target, Trophy, User, Users,
 } from "lucide-react";
 import { AssessmentService } from "../services/AssessmentService";
 import type { Assessment, AssessmentEvent, StudentAssessment } from "../types";
 import { ErrorBlock, LoadingBlock, SituationBadge } from "../components/shared";
 import { formatDuration, formatScore } from "../format";
+import { StudentAttempt } from "../components/StudentAttempt";
 import { QuestionsSection } from "../components/QuestionsSection";
 import { AssessmentActions } from "../components/lifecycle";
 import { DEFAULT_TIME_ZONE, formatInZone, zoneLabel } from "../timezone";
@@ -188,12 +189,7 @@ function StudentView({ data }: { data: StudentAssessment }) {
         <p className="whitespace-pre-line text-sm leading-6 text-slate-700">{data.instrucoes || "Leia cada questão com atenção. O tempo começa a contar quando você iniciar e continua mesmo se o aplicativo for fechado."}</p>
         <p className="mt-3 flex items-start gap-2 text-xs text-slate-500"><ShieldCheck size={14} className="mt-0.5 shrink-0" aria-hidden /> {data.permite_biblia ? "O leitor bíblico do aplicativo poderá ser consultado durante a avaliação." : "O leitor bíblico do aplicativo ficará indisponível durante a avaliação."}</p>
       </section>
-      <div className="sticky bottom-0 z-20 -mx-3 border-t border-slate-200 bg-white/95 px-3 py-3 backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0">
-        <button disabled className="mx-auto flex h-12 w-full max-w-2xl items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 text-base font-semibold text-white opacity-60">
-          <PlayCircle size={20} aria-hidden /> Iniciar avaliação
-        </button>
-        <p className="mt-1.5 text-center text-xs text-slate-500">{upcoming ? "Esta avaliação ainda não foi liberada." : "A realização das avaliações pelo aplicativo será ativada na próxima etapa."}</p>
-      </div>
+      <StudentAttempt key={data.id} data={data} />
     </div>
   );
 }

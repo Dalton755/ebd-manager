@@ -1,5 +1,6 @@
 // API do módulo de Avaliações: /api/avaliacoes/*
 // Toda autorização é validada aqui; a interface apenas reflete as capacidades retornadas.
+import {attemptRoutes, syncAttempts} from "./assessment-attempts.mjs";
 import {getSession} from "./auth-preview.mjs";
 import {ensureAssessmentSchema} from "./assessment-schema.mjs";
 import {
@@ -143,6 +144,11 @@ async function list(env, actor, scope, url) {
    args.push(trimestre);
   }
  }
+ const ongoing = url.searchParams.get("andamento") === "1";
+ if (ongoing) {
+  where += " AND EXISTS (SELECT 1 FROM avaliacao_tentativas t WHERE t.avaliacao_id=a.id AND t.igreja_id=a.igreja_id AND t.status='EM_ANDAMENTO'" + (actor.perfil === "ALUNO" ? " AND t.pessoa_id=?" : "") + ")";
+  if (actor.perfil === "ALUNO") args.push(actor.id);
+ }
  const rows = (await env.DB.prepare(SELECT + where + " ORDER BY COALESCE(a.libera_em,a.updated_at) DESC,a.id LIMIT 200").bind(...args).all()).results;
  const ids = rows.map(r => r.id);
  const [classMap, counts] = await Promise.all([classesOf(env, church, ids), questionCounts(env, church, ids)]);
@@ -153,11 +159,13 @@ async function list(env, actor, scope, url) {
   const fuso = await churchTimeZone(env, church);
   return reply({items: rows.map(r => studentView(r, {total_questoes: counts.get(r.id) ?? 0, tentativas_usadas: usedMap.get(r.id) ?? 0, situacao: situacao(r, now), classe: own?.nome ?? null, fuso_horario: fuso}))});
  }
+ const openCounts = ongoing && ids.length ? (await env.DB.prepare("SELECT avaliacao_id,COUNT(*) AS total FROM avaliacao_tentativas WHERE igreja_id=? AND status='EM_ANDAMENTO' AND avaliacao_id IN (" + ids.map(() => "?").join(",") + ") GROUP BY avaliacao_id").bind(church, ...ids).all()).results : [];
+ const openMap = new Map(openCounts.map(r => [r.avaliacao_id, Number(r.total)]));
  return reply({items: rows.map(r => {
   const classes = classMap.get(r.id) ?? [];
   const podeEditar = canEdit(actor, r, classes.map(c => c.id), scope ?? new Set());
   const sit = situacao(r, now);
-  return managerView(r, {classes, total_questoes: counts.get(r.id) ?? 0, pode_editar: podeEditar, situacao: sit, acoes: acoes(sit, podeEditar)});
+  return managerView(r, {classes, total_questoes: counts.get(r.id) ?? 0, pode_editar: podeEditar, situacao: sit, acoes: acoes(sit, podeEditar), ...(ongoing ? {tentativas_em_andamento: openMap.get(r.id) ?? 0} : {})});
  })});
 }
 
@@ -286,7 +294,7 @@ async function archive(env, actor, scope, id, req) {
  if (sit === "DISPONIVEL") return fail("Encerre a avaliação antes de arquivá-la.", 409);
  const now = new Date().toISOString(), op = crypto.randomUUID();
  const results = await env.DB.batch([
-  env.DB.prepare("UPDATE avaliacoes SET status='ARQUIVADA',atualizado_por=?,updated_at=?,versao=versao+1,operacao_id=? WHERE id=? AND igreja_id=? AND versao=? AND status IN ('RASCUNHO','ENCERRADA')").bind(actor.id, now, op, id, actor.igreja_id, body.versao),
+  env.DB.prepare("UPDATE avaliacoes SET status='ARQUIVADA',atualizado_por=?,updated_at=?,versao=versao+1,operacao_id=? WHERE id=? AND igreja_id=? AND versao=? AND status IN ('RASCUNHO','ENCERRADA') AND NOT EXISTS (SELECT 1 FROM avaliacao_tentativas t WHERE t.avaliacao_id=avaliacoes.id AND t.igreja_id=avaliacoes.igreja_id AND t.status='EM_ANDAMENTO')").bind(actor.id, now, op, id, actor.igreja_id, body.versao),
   event(env, actor.igreja_id, id, actor.id, "ARQUIVADA", {status_anterior: found.row.status, situacao_anterior: sit}, now, "EXISTS (SELECT 1 FROM avaliacoes WHERE id=? AND operacao_id=?)", [id, op])
  ]);
  if (!results[0]?.meta?.changes) return fail("Esta avaliação foi alterada por outra pessoa. Recarregue antes de arquivar.", 409);
@@ -311,6 +319,7 @@ export async function assessments(req, env) {
   if (!actor || !capabilities(actor.perfil).acesso) return fail("Acesso não permitido.", 403);
   await ensureAssessmentSchema(env);
   await syncSchedules(env, actor.igreja_id, new Date().toISOString()); // horário do servidor decide liberação e encerramento
+  await syncAttempts(env, actor.igreja_id);
   const scope = await classScope(env, actor);
   const parts = url.pathname.split("/").filter(Boolean); // ["api","avaliacoes",...]
   const id = parts[2];
@@ -333,6 +342,7 @@ export async function assessments(req, env) {
    return (await lifecycleCollectionRoutes(env, actor, scope, parts, method, req, url)) ?? fail("Operação indisponível.", 404);
   }
   if (!isId(id)) return fail("Avaliação inválida.", 400);
+  if (parts.length === 4 && ["tentativa","iniciar","respostas","navegar","finalizar"].includes(parts[3])) return await attemptRoutes(env, actor, id, parts[3], method, req);
   if (parts.length === 3 && method === "GET") return detail(env, actor, scope, id);
   if (!MANAGER_ROLES.includes(actor.perfil)) return fail("Você não possui permissão para esta operação.", 403);
   if (parts.length === 3 && method === "PATCH") return update(env, actor, scope, id, req);

@@ -33,6 +33,7 @@ export const AssessmentService = {
   scope: () => request<AssessmentScope>("/escopo"),
   list: (status?: AssessmentStatus[]) =>
     request<{ items: Array<Assessment | StudentAssessment> }>(status?.length ? "?status=" + status.join(",") : "").then(r => r.items),
+  listInProgress: () => request<{ items: Array<Assessment | StudentAssessment> }>("?andamento=1").then(r => r.items),
   get: (id: string) => request<Assessment | StudentAssessment>("/" + encodeURIComponent(id)),
   create: (input: AssessmentInput, idempotencyKey: string) =>
     request<Assessment>("", { method: "POST", body: JSON.stringify(input), headers: { "Idempotency-Key": idempotencyKey } }),

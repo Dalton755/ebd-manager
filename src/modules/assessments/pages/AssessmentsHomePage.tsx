@@ -12,7 +12,7 @@ import { formatInZone } from "../timezone";
 import { useAssessmentScope } from "../useAssessmentScope";
 
 // Missões já entregues: os demais itens aparecem identificados como "Em breve".
-export const DELIVERED_MISSION = 4;
+export const DELIVERED_MISSION = 5;
 
 const CARDS: Record<MenuKey, { icon: LucideIcon; to: string; staff: string; student?: string; tone: string; staffTitle?: string }> = {
   nova: { icon: FilePlus2, to: "/avaliacoes/nova", staff: "Crie uma avaliação e defina classes, prazos e regras.", tone: "from-blue-600 to-indigo-600 text-white" },

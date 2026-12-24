@@ -20,9 +20,10 @@ const ACTIVE: Situation[] = ["RASCUNHO", "AGENDADA", "DISPONIVEL"];
 export function AssessmentListPage() {
   const { secao } = useParams();
   const { scope, error } = useAssessmentScope();
-  if (!["disponiveis", "historico", "calendario"].includes(secao ?? "")) return <Navigate to="/avaliacoes" replace />;
+  if (!["disponiveis", "historico", "calendario", "andamento"].includes(secao ?? "")) return <Navigate to="/avaliacoes" replace />;
   if (error) return <ErrorBlock message={error} />;
   if (!scope) return <LoadingBlock />;
+  if (secao === "andamento") return <OngoingList manager={scope.capacidades.gerenciar} />;
   return scope.capacidades.gerenciar
     ? <ManagerList key={secao} scope={scope} initial={secao === "historico" ? "ENCERRADA" : "ATIVAS"} calendar={secao === "calendario"} />
     : <StudentList scope={scope} calendar={secao === "calendario"} />;
@@ -216,6 +217,27 @@ function StudentList({ scope, calendar }: { scope: AssessmentScope; calendar: bo
           </section>
         );
       })}
+    </div>
+  );
+}
+
+
+function OngoingList({ manager }: { manager: boolean }) {
+  const loader = useCallback(() => AssessmentService.listInProgress(), []);
+  const { items, error, reload } = useItems<Assessment | StudentAssessment>(loader);
+  return (
+    <div className="space-y-4">
+      <Back />
+      <PageHeader title="Avaliações em andamento" icon={Clock} subtitle={manager ? "Acompanhe avaliações com tentativas abertas." : "Retome sua tentativa sem reiniciar o tempo."} />
+      <button type="button" onClick={reload} className="inline-flex min-h-11 items-center gap-2 rounded-xl border bg-white px-4 text-sm font-semibold"><RefreshCcw size={16} /> Atualizar</button>
+      {error && <ErrorBlock message={error} />}
+      {!items && !error && <LoadingBlock />}
+      {items && !items.length && <Empty text="Nenhuma tentativa em andamento." />}
+      {items && !!items.length && <ul className="grid gap-3 sm:grid-cols-2">{items.map(a =>
+        <li key={a.id}><Link className="block rounded-2xl border border-slate-200 bg-white p-4 shadow-sm" to={"/avaliacoes/" + a.id}>
+          <div className="flex flex-wrap items-center justify-between gap-2"><strong>{a.titulo}</strong><SituationBadge situation={a.situacao} /></div>
+          <p className="mt-2 text-sm text-slate-600">{("pode_editar" in a) ? (a.tentativas_em_andamento ?? 0) + " tentativa(s) em andamento" : "Continuar avaliação"}</p>
+        </Link></li>)}</ul>}
     </div>
   );
 }
