@@ -228,7 +228,7 @@ export async function runAuthenticatedTests({ origin, tokens, check }) {
               }).click();
 
               await page.waitForURL(
-                new RegExp("/avaliacoes/" + assessmentId + "$")
+                url => url.pathname === "/avaliacoes/" + assessmentId
               );
 
               const updated = await context.request.get(endpoint);
@@ -305,7 +305,7 @@ export async function runAuthenticatedTests({ origin, tokens, check }) {
               }).click();
 
               await page.waitForURL(
-                new RegExp("/avaliacoes/" + assessmentId + "$")
+                url => url.pathname === "/avaliacoes/" + assessmentId
               );
 
               await page.getByText("Questao ficticia de teste E2E", {
@@ -334,7 +334,7 @@ export async function runAuthenticatedTests({ origin, tokens, check }) {
               }).click();
 
               await page.waitForURL(
-                new RegExp("/avaliacoes/" + assessmentId + "$")
+                url => url.pathname === "/avaliacoes/" + assessmentId
               );
 
               const live = await context.request.get(endpoint);
