@@ -134,7 +134,7 @@ try {
  check("admin vê as 2 classes da igreja", scope.admin.classes?.length === 2);
  check("superintendente vê as 2 classes da igreja", scope.super.classes?.length === 2);
  check("professor vê apenas a própria classe", JSON.stringify(scope.prof.classes?.map(c => c.id)) === JSON.stringify([ADULTOS]));
- check("aluno recebe menu restrito e não pode criar", scope.aluno.capacidades?.criar === false && scope.aluno.menu?.length === 5);
+ check("aluno recebe menu restrito e não pode criar", scope.aluno.capacidades?.criar === false && scope.aluno.menu?.some(m => m.chave === "notificacoes") && !scope.aluno.menu?.some(m => ["nova", "correcoes", "analises", "automacoes"].includes(m.chave)), JSON.stringify(scope.aluno.menu?.map(m => m.chave)));
  check("admin de outra igreja não vê classes da igreja A", (scope.adminB.classes ?? []).every(c => c.id !== ADULTOS && c.id !== JOVENS));
 
  const key = "smoke" + randomBytes(8).toString("hex");

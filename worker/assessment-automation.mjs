@@ -163,7 +163,10 @@ async function detect(env, nowIso, state, {resumos, entregas}) {
   titulo: "'Nova avaliação disponível'", mensagem: "'Uma nova avaliação de '||a.titulo||' está disponível. Confira o prazo e participe.'",
   url: "'/avaliacoes/'||a.id", expira: "a.encerra_em", chave: "'nova:'||a.id||':'||p.id"})
   + "FROM avaliacoes a JOIN igrejas i ON i.id=a.igreja_id AND i.ativa=1 JOIN pessoas p ON " + ELIGIBLE
-  + " WHERE " + OPEN + " AND a.liberada_em>=?2 AND a.liberada_em<=?1 AND (a.encerra_em IS NULL OR a.encerra_em>?1)", since);
+  + " WHERE " + OPEN + " AND a.liberada_em<=?1 AND (a.encerra_em IS NULL OR a.encerra_em>?1)"
+  // Liberada depois da ativação, ou liberada pelo próprio motor depois dela (a liberação agendada registra liberada_em=libera_em,
+  // que pode ser anterior à primeira execução do Cron): nunca as liberadas antes da ativação (sem envio retroativo em massa).
+  + " AND (a.liberada_em>=?2 OR EXISTS (SELECT 1 FROM avaliacao_eventos e WHERE e.avaliacao_id=a.id AND e.igreja_id=a.igreja_id AND e.tipo='LIBERADA_AUTOMATICAMENTE' AND e.created_at>=?2))", since);
 
  // Lembretes de prazo (24 h, 2 h, 30 min), conforme a configuração da igreja.
  for (const r of REMINDERS) {

@@ -123,6 +123,14 @@ test("Sem envios retroativos: avaliação liberada antes da ativação do motor 
   await published(call, "prof1", {encerra_em: later(100)});
   await run(env);
   assert.equal(queue(db, "tipo IN ('AV_NOVA','AV_LEMBRETE')").length, 0);
+  // Agendada que vence antes da primeira execução do Cron: liberada pelo próprio motor, o aviso sai.
+  resetNotificationColumnsCache();
+  const b = await published(call, "prof1", {modo_liberacao: "AGENDADA", libera_em: later(5)});
+  db.prepare("UPDATE avaliacoes SET libera_em=? WHERE id=?").run(ago(3), b.id);
+  db.exec("DELETE FROM automacao_estado");
+  await run(env);
+  assert.equal(queue(db, "tipo='AV_NOVA' AND entidade_id=? AND status='ENVIADA'", b.id).length, 1);
+  assert.equal(queue(db, "tipo='AV_NOVA'").length, 1, "a liberada antes da ativação continua sem aviso");
  } finally { db.close(); }
 });
 
