@@ -290,9 +290,10 @@ export async function runAuthenticatedTests({ origin, tokens, check }) {
                 await correct.click();
               }
 
-              const points = page.getByLabel("Pontuação", {
-                exact: true
-              });
+              const points = page.locator('input[type="number"]');
+
+              await points.waitFor({state: "visible"});
+              assert.equal(await points.count(), 1);
 
               if (await points.isEnabled()) {
                 await points.fill("100");
