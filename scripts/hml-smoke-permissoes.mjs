@@ -358,9 +358,10 @@ try {
   check("Cron liberou a avaliação agendada sem requisições de usuários", st.status === "LIBERADA" && st.origem === "AUTOMACAO", JSON.stringify(st));
   check("aviso de nova avaliação enfileirado e processado pelo Cron", st.fila >= 1 && st.processadas === st.fila && st.entregues >= 1, JSON.stringify(st));
   const box = await fetch(target + "/api/notifications", {headers: {Cookie: "__Host-ebd_session=" + tokens.aluno}}).then(r => r.json());
-  const nova = box.items?.find(i => i.tipo === "AV_NOVA" && i.url === S);
+  const link = "/avaliacoes/" + sch.body.id;
+  const nova = box.items?.find(i => i.tipo === "AV_NOVA" && i.url === link);
   check("aluno recebe 'Nova avaliação disponível' com o texto e o link previstos", !!nova && nova.titulo === "Nova avaliação disponível" && /^Uma nova avaliação de .+ está disponível\. Confira o prazo e participe\.$/.test(nova.mensagem));
-  check("aluno de outra classe não recebe o aviso", !((await fetch(target + "/api/notifications", {headers: {Cookie: "__Host-ebd_session=" + tokens.aluno2}}).then(r => r.json())).items ?? []).some(i => i.url === S));
+  check("aluno de outra classe não recebe o aviso", !((await fetch(target + "/api/notifications", {headers: {Cookie: "__Host-ebd_session=" + tokens.aluno2}}).then(r => r.json())).items ?? []).some(i => i.url === link));
   const run = d1Json("SELECT origem,status,iniciada_em,duracao_ms FROM automacao_execucoes WHERE origem='CRON' AND status<>'IGNORADA' ORDER BY iniciada_em DESC LIMIT 1");
   console.log("::notice::Última execução do Cron: " + JSON.stringify(run));
   check("Cron Trigger executando (última execução há menos de 3 minutos)", !!run && Date.now() - Date.parse(run.iniciada_em) < 180000 && run.status !== "ERRO", JSON.stringify(run));
