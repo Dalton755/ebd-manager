@@ -5,6 +5,9 @@ const err=(error,status)=>reply({error},status);
 const normalize=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
 const fold=field=>{let x="COALESCE("+field+",'')";for(const [from,to] of Object.entries({"á":"a","à":"a","â":"a","ã":"a","ä":"a","é":"e","ê":"e","è":"e","í":"i","ì":"i","ó":"o","ô":"o","õ":"o","ò":"o","ú":"u","ù":"u","ü":"u","ç":"c"})){for(const ch of [from,from.toUpperCase()])x="replace("+x+",'"+ch+"','"+to+"')";}return "lower("+x+")";};
 const validId=s=>typeof s==="string"&&/^[0-9a-f-]{36}$/i.test(s);
+// D1 de homologação tem cadastros legados com IDs textuais. A consulta parametrizada
+// abaixo continua exigindo igreja ativa e classe da própria igreja. Produção mantém a regra UUID.
+const validEntityId=(s,env)=>validId(s)||(env?.ENVIRONMENT==="hml"&&typeof s==="string"&&/^[a-z0-9][a-z0-9_-]{0,127}$/i.test(s));
 const latest="SELECT a.id,a.status,a.solicitado_em,a.decidido_em,i.id AS igreja_id,i.nome AS igreja_nome,i.sigla FROM autorizacoes_acesso a JOIN igrejas i ON i.id=a.igreja_id WHERE a.usuario_id=? ORDER BY a.solicitado_em DESC,a.id DESC LIMIT 1";
 export async function access(req,env){
  try{
@@ -24,7 +27,7 @@ export async function access(req,env){
   }
   if(path==="/api/access/request"&&method==="POST"){
    const body=await req.json().catch(()=>null), church=body?.igreja_id;
-   if(!validId(church))return err("Selecione sua igreja.",400);
+   if(!validEntityId(church,env))return err("Selecione sua igreja.",400);
    const existing=await env.DB.prepare("SELECT id FROM pessoas WHERE user_id=? OR email=? COLLATE NOCASE").bind(user.id,user.email).first();
    if(existing)return err("Sua conta já possui cadastro. Procure a administração.",409);
    const pending=await env.DB.prepare("SELECT id FROM autorizacoes_acesso WHERE usuario_id=? AND status='PENDENTE'").bind(user.id).first();
@@ -55,7 +58,7 @@ export async function access(req,env){
    return updated?reply({success:true}):err("Solicitação já analisada ou não encontrada.",409);
   }
   const classId=body?.classe_id||null;
-  if(classId!==null&&(!validId(classId)||!await env.DB.prepare("SELECT id FROM classes WHERE id=? AND igreja_id=? AND ativa=1").bind(classId,church).first()))return err("Classe inválida.",400);
+  if(classId!==null&&(!validEntityId(classId,env)||!await env.DB.prepare("SELECT id FROM classes WHERE id=? AND igreja_id=? AND ativa=1").bind(classId,church).first()))return err("Classe inválida.",400);
   const personId=crypto.randomUUID();
   const statements=[
    env.DB.prepare("INSERT INTO pessoas (id,user_id,igreja_id,classe_id,nome,email,perfil,status,ativo,senha_temporaria) SELECT ?,u.id,a.igreja_id,?,u.nome,u.email,'ALUNO','ATIVO',1,0 FROM autorizacoes_acesso a JOIN usuarios u ON u.id=a.usuario_id JOIN igrejas i ON i.id=a.igreja_id WHERE a.id=? AND a.igreja_id=? AND a.status='PENDENTE' AND u.ativo=1 AND i.ativa=1 AND (? IS NULL OR EXISTS (SELECT 1 FROM classes c WHERE c.id=? AND c.igreja_id=a.igreja_id AND c.ativa=1)) ON CONFLICT DO NOTHING").bind(personId,classId,id,church,classId,classId),
