@@ -66,7 +66,7 @@ test("migração 0016 só adiciona colunas e índices, e equivale à autoatualiz
  assert.doesNotMatch(file, /^\s*(DROP|DELETE|UPDATE|INSERT|REPLACE)\b/im);
  assert.doesNotMatch(file, /DROP COLUMN|RENAME/i);
  const columns = db => ["avaliacoes", "avaliacao_questoes"].map(t => db.prepare("PRAGMA table_info(" + t + ")").all().map(c => [c.name, c.type, c.notnull, c.dflt_value]));
- const a = createD1([...BASE, "0015_avaliacoes.sql", "0016_avaliacoes_questoes.sql", "0017_avaliacoes_importacoes.sql", "0018_avaliacoes_ciclo.sql", "0019_avaliacoes_correcao.sql"]);
+ const a = createD1([...BASE, "0015_avaliacoes.sql", "0016_avaliacoes_questoes.sql", "0017_avaliacoes_importacoes.sql", "0018_avaliacoes_ciclo.sql", "0019_avaliacoes_correcao.sql", "0020_avaliacoes_analises.sql"]);
  const b = createD1([...BASE, "0015_avaliacoes.sql"]);
  b.db.exec("INSERT INTO igrejas(id,nome) VALUES ('ig','Igreja')");
  b.db.exec("INSERT INTO pessoas(id,igreja_id,nome,email,perfil,status) VALUES ('p1','ig','Prof','p1@x','PROFESSOR','ATIVO')");
@@ -89,7 +89,7 @@ test("migração 0017 só cria a tabela de importações e equivale à autoatual
  }
  assert.doesNotMatch(file, /^\s*(DROP|DELETE|UPDATE|ALTER|INSERT|REPLACE)\b/im);
  const all = ["0015_avaliacoes.sql", "0016_avaliacoes_questoes.sql"];
- const a = createD1([...BASE, ...all, "0017_avaliacoes_importacoes.sql", "0018_avaliacoes_ciclo.sql", "0019_avaliacoes_correcao.sql"]);
+ const a = createD1([...BASE, ...all, "0017_avaliacoes_importacoes.sql", "0018_avaliacoes_ciclo.sql", "0019_avaliacoes_correcao.sql", "0020_avaliacoes_analises.sql"]);
  const b = createD1([...BASE, ...all]);
  resetAssessmentSchemaCache();
  await ensureAssessmentSchema({DB: b.DB});
@@ -130,7 +130,7 @@ test("migração 0018 só adiciona colunas, tabelas, índices e gatilhos, preser
  const b = createD1([...BASE, ...prev]);
  resetAssessmentSchemaCache();
  await ensureAssessmentSchema({DB: b.DB});
- const c = createD1([...BASE, ...prev, "0018_avaliacoes_ciclo.sql", "0019_avaliacoes_correcao.sql"]);
+ const c = createD1([...BASE, ...prev, "0018_avaliacoes_ciclo.sql", "0019_avaliacoes_correcao.sql", "0020_avaliacoes_analises.sql"]);
  assert.deepEqual(schemaOf(c.db), schemaOf(b.db));
  const cols = db => ["avaliacoes", "avaliacao_tentativas", "avaliacao_configuracoes"].map(t => db.prepare("PRAGMA table_info(" + t + ")").all().map(x => [x.name, x.type, x.notnull, x.dflt_value]));
  assert.deepEqual(cols(c.db), cols(b.db));
@@ -190,11 +190,37 @@ test("migração 0019 só adiciona colunas, tabelas, índices e gatilhos, preser
  const b = createD1([...BASE, ...prev]);
  resetAssessmentSchemaCache();
  await ensureAssessmentSchema({DB: b.DB});
- const c = createD1([...BASE, ...prev, "0019_avaliacoes_correcao.sql"]);
+ const c = createD1([...BASE, ...prev, "0019_avaliacoes_correcao.sql", "0020_avaliacoes_analises.sql"]);
  assert.deepEqual(schemaOf(c.db), schemaOf(b.db));
  const cols = db => ["avaliacoes", "avaliacao_tentativas", "avaliacao_resultados"].map(t => db.prepare("PRAGMA table_info(" + t + ")").all().map(x => [x.name, x.type, x.notnull, x.dflt_value]));
  assert.deepEqual(cols(c.db), cols(b.db));
  resetAssessmentSchemaCache();
  await ensureAssessmentSchema({DB: b.DB}); // idempotente
+ a.db.close(); b.db.close(); c.db.close(); resetAssessmentSchemaCache();
+});
+
+test("migração 0020 só adiciona colunas com padrão e índices, preserva dados e equivale à autoatualização", async () => {
+ const {ASSESSMENT_COLUMN_STATEMENTS_M07, ASSESSMENT_ANALYTICS_INDEXES} = await import("../worker/assessment-schema.mjs");
+ const file = readFileSync(new URL("../d1/migrations/0020_avaliacoes_analises.sql", import.meta.url), "utf8");
+ for (const statement of [...ASSESSMENT_COLUMN_STATEMENTS_M07, ...ASSESSMENT_ANALYTICS_INDEXES]) {
+  assert.ok(file.replace(/\r\n/g, "\n").includes(statement), "instrução ausente: " + statement.slice(0, 60));
+  assert.match(statement, /^(ALTER TABLE \w+ ADD COLUMN \w+ [^;]*DEFAULT|CREATE INDEX IF NOT EXISTS) /);
+ }
+ assert.doesNotMatch(file, /^\s*(DROP|DELETE|UPDATE|INSERT|REPLACE|CREATE TABLE)\b/im, "nada é removido, reescrito ou criado além de índices");
+ const prev = ["0015_avaliacoes.sql", "0016_avaliacoes_questoes.sql", "0017_avaliacoes_importacoes.sql", "0018_avaliacoes_ciclo.sql", "0019_avaliacoes_correcao.sql"];
+ const a = createD1([...BASE, ...prev]);
+ a.db.exec("INSERT INTO igrejas(id,nome) VALUES ('ig','A')");
+ a.db.exec("INSERT INTO avaliacao_configuracoes(igreja_id,ranking_visivel_alunos,updated_at) VALUES ('ig','TOP_ANONIMO','x')");
+ a.db.exec(file);
+ assert.deepEqual({...a.db.prepare("SELECT ranking_visivel_alunos,ranking_habilitado,ranking_posicoes,fuso_horario FROM avaliacao_configuracoes WHERE igreja_id='ig'").get()}, {ranking_visivel_alunos: "TOP_ANONIMO", ranking_habilitado: 1, ranking_posicoes: 10, fuso_horario: "America/Sao_Paulo"});
+ assert.throws(() => a.db.exec("UPDATE avaliacao_configuracoes SET ranking_posicoes=2"), /CHECK/);
+ assert.throws(() => a.db.exec("UPDATE avaliacao_configuracoes SET ranking_habilitado=3"), /CHECK/);
+ const b = createD1([...BASE, ...prev]);
+ resetAssessmentSchemaCache();
+ await ensureAssessmentSchema({DB: b.DB});
+ const c = createD1([...BASE, ...prev, "0020_avaliacoes_analises.sql"]);
+ assert.deepEqual(schemaOf(c.db), schemaOf(b.db));
+ resetAssessmentSchemaCache();
+ await ensureAssessmentSchema({DB: b.DB});
  a.db.close(); b.db.close(); c.db.close(); resetAssessmentSchemaCache();
 });

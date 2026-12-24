@@ -3,6 +3,7 @@
 import {attemptRoutes, syncAttempts} from "./assessment-attempts.mjs";
 import {syncGrading, gradingCollectionRoutes, gradingAssessmentRoutes, studentResultsList} from "./assessment-grading.mjs";
 import {getSession} from "./auth-preview.mjs";
+import {analyticsRoutes, rankingConfig} from "./assessment-analytics.mjs";
 import {ensureAssessmentSchema} from "./assessment-schema.mjs";
 import {
  MANAGER_ROLES, CHURCH_WIDE_ROLES, EDITABLE_STATUSES, STUDENT_VISIBLE_STATUSES, STATUSES,
@@ -95,7 +96,10 @@ async function scopeInfo(env, actor, scope) {
  const caps = capabilities(actor.perfil);
  if (!caps.gerenciar) {
   const classe = actor.classe_id ? await env.DB.prepare("SELECT id,nome FROM classes WHERE id=? AND igreja_id=? AND ativa=1").bind(actor.classe_id, church).first() : null;
-  return {perfil: actor.perfil, capacidades: caps, menu: menuFor(actor.perfil), classes: classe ? [classe] : [], congregacoes: [], trimestres: [], fuso_horario: await churchTimeZone(env, church), agora: new Date().toISOString()};
+  // Missão 07: o aluno só vê o atalho do ranking quando o administrador o habilitou e liberou para alunos.
+  const ranking = await rankingConfig(env, church);
+  const menu = menuFor(actor.perfil).filter(m => m.chave !== "ranking" || (ranking.habilitado && ranking.visibilidade_alunos !== "OCULTO"));
+  return {perfil: actor.perfil, capacidades: caps, menu, classes: classe ? [classe] : [], congregacoes: [], trimestres: [], fuso_horario: await churchTimeZone(env, church), agora: new Date().toISOString()};
  }
  const classes = (await env.DB.prepare("SELECT id,nome FROM classes WHERE igreja_id=? AND ativa=1 ORDER BY nome COLLATE NOCASE").bind(church).all()).results.filter(c => inScope(scope, c.id));
  const [congregacoes, trimestres] = await Promise.all([
@@ -347,6 +351,7 @@ export async function assessments(req, env) {
    if (!MANAGER_ROLES.includes(actor.perfil)) return fail("Você não possui permissão para acessar a central de correção.", 403);
    return gradingCollectionRoutes(env, actor, scope, parts, method, req, url);
   }
+  if (id === "analises" || id === "ranking" || id === "relatorios") return analyticsRoutes(env, actor, scope, parts.slice(1), method, req, url); // Missão 07
   if (id === "resultados" && parts.length === 3 && method === "GET") {
    if (actor.perfil !== "ALUNO") return fail("A lista de resultados pessoais é exclusiva do aluno.", 403);
    return studentResultsList(env, actor);

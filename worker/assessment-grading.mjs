@@ -120,12 +120,15 @@ export async function syncGrading(env, church) {
 
 // ---------- Permissões ----------
 
-const studentInScope = (scope, assessment, actor, classeId) => scope === null || assessment.criado_por === actor.id || (classeId && scope.has(classeId));
-const scopeSql = (scope, actor, args) => {
+// Missão 07: o professor acessa somente alunos das classes pelas quais responde hoje (classScope é calculado a cada requisição).
+// Ter criado a avaliação não garante acesso permanente: quem perde a classe perde também o acesso aos resultados dela.
+export const studentInScope = (scope, classeId) => scope === null || Boolean(classeId && scope.has(classeId));
+export const scopeSql = (scope, args, column = "p.classe_id") => {
  if (scope === null) return "1=1";
  const ids = [...scope];
- args.push(actor.id, ...ids);
- return "(a.criado_por=?" + (ids.length ? " OR p.classe_id IN (" + ids.map(() => "?").join(",") + ")" : "") + ")";
+ if (!ids.length) return "0=1";
+ args.push(...ids);
+ return column + " IN (" + ids.map(() => "?").join(",") + ")";
 };
 
 async function assessmentClassIds(env, church, id) {
@@ -141,11 +144,18 @@ const ITEM_VIEW = i => ({
 });
 
 const DASHBOARD_FILTERS = ["PENDENTE", "CORRIGIDA", "DIVULGADA", "APROVADO", "ABAIXO"];
+export const PAGE_SIZE = 50;
+export const pageOf = url => {
+ const page = Math.max(1, Math.min(100000, Number.parseInt(url.searchParams.get("pagina") ?? "1", 10) || 1));
+ const size = Math.max(10, Math.min(100, Number.parseInt(url.searchParams.get("por_pagina") ?? String(PAGE_SIZE), 10) || PAGE_SIZE));
+ return {page, size, offset: (page - 1) * size};
+};
 
+// Missão 07: indicadores por agregação SQL (sem teto de registros) e lista paginada.
 async function dashboard(env, actor, scope, url) {
  const church = actor.igreja_id, now = new Date().toISOString();
  const args = [church];
- let where = "t.igreja_id=? AND t.status IN " + FINISHED + " AND " + scopeSql(scope, actor, args);
+ let where = "t.igreja_id=? AND t.status IN " + FINISHED + " AND " + scopeSql(scope, args);
  const filters = {};
  for (const [key, column] of [["avaliacao_id", "t.avaliacao_id"], ["classe_id", "p.classe_id"], ["aluno_id", "t.pessoa_id"]]) {
   const value = url.searchParams.get(key);
@@ -163,39 +173,41 @@ async function dashboard(env, actor, scope, url) {
  const sit = url.searchParams.get("situacao");
  if (sit && !DASHBOARD_FILTERS.includes(sit)) return fail("Filtro de situação inválido.", 400);
  const released = RELEASE_REACHED_SQL("?");
- const rows = (await env.DB.prepare("SELECT t.id,t.avaliacao_id,t.pessoa_id,t.numero,t.status,t.finalizada_em,t.finalizacao,t.correcao_status,t.pendentes,t.nota,t.percentual,t.aprovado," +
-  "a.titulo,a.criado_por,a.politica_nota,p.nome AS aluno_nome,p.classe_id,c.nome AS classe_nome,r.status AS resultado_status,r.nota AS resultado_nota,r.aprovado AS resultado_aprovado,r.percentual AS resultado_percentual,r.tentativa_id AS resultado_tentativa," +
-  "CASE WHEN r.status='FINAL' AND " + released + " THEN 1 ELSE 0 END AS divulgado " +
-  "FROM avaliacao_tentativas t JOIN avaliacoes a ON a.id=t.avaliacao_id AND a.igreja_id=t.igreja_id JOIN pessoas p ON p.id=t.pessoa_id AND p.igreja_id=t.igreja_id LEFT JOIN classes c ON c.id=p.classe_id AND c.igreja_id=p.igreja_id " +
-  "LEFT JOIN avaliacao_resultados r ON r.avaliacao_id=t.avaliacao_id AND r.pessoa_id=t.pessoa_id WHERE " + where + " ORDER BY (t.correcao_status='PENDENTE') DESC,t.finalizada_em DESC LIMIT 1000").bind(now, ...args).all()).results;
- const people = new Map();
- for (const r of rows) if (!people.has(r.avaliacao_id + "|" + r.pessoa_id)) people.set(r.avaliacao_id + "|" + r.pessoa_id, r);
- const results = [...people.values()].filter(r => r.resultado_status === "FINAL");
- const avg = results.length ? Math.round(results.reduce((s, r) => s + toCents(r.resultado_percentual ?? 0), 0) / results.length) / 100 : null;
+ const from = "FROM avaliacao_tentativas t JOIN avaliacoes a ON a.id=t.avaliacao_id AND a.igreja_id=t.igreja_id JOIN pessoas p ON p.id=t.pessoa_id AND p.igreja_id=t.igreja_id ";
+ const [totals, people] = await Promise.all([
+  env.DB.prepare("SELECT count(*) AS entregues,COALESCE(SUM(COALESCE(t.correcao_status,'')<>'CONCLUIDA'),0) AS pendentes,COALESCE(SUM(t.correcao_status='CONCLUIDA'),0) AS corrigidas " + from + "WHERE " + where).bind(...args).first(),
+  env.DB.prepare("SELECT count(*) AS alunos,COALESCE(SUM(r.status='FINAL' AND " + released + "),0) AS divulgados,COALESCE(SUM(r.status='FINAL' AND r.aprovado=1),0) AS aprovados,COALESCE(SUM(r.status='FINAL' AND r.aprovado=0),0) AS abaixo," +
+   "SUM(r.status='FINAL') AS finais,round(AVG(CASE WHEN r.status='FINAL' THEN r.percentual END),2) AS media " +
+   "FROM (SELECT DISTINCT t.avaliacao_id,t.pessoa_id " + from + "WHERE " + where + ") x JOIN avaliacoes a ON a.id=x.avaliacao_id AND a.igreja_id=? LEFT JOIN avaliacao_resultados r ON r.avaliacao_id=x.avaliacao_id AND r.pessoa_id=x.pessoa_id AND r.igreja_id=a.igreja_id").bind(now, ...args, church).first()
+ ]);
  const indicadores = {
-  entregues: rows.length,
-  pendentes: rows.filter(r => r.correcao_status !== "CONCLUIDA").length,
-  corrigidas: rows.filter(r => r.correcao_status === "CONCLUIDA").length,
-  divulgados: [...people.values()].filter(r => r.divulgado).length,
-  aprovados: results.filter(r => r.resultado_aprovado === 1).length,
-  abaixo_minima: results.filter(r => r.resultado_aprovado === 0).length,
-  media_aproveitamento: avg,
-  alunos: people.size
+  entregues: totals.entregues, pendentes: totals.pendentes, corrigidas: totals.corrigidas,
+  divulgados: people.divulgados, aprovados: people.aprovados, abaixo_minima: people.abaixo,
+  media_aproveitamento: people.finais ? people.media : null, alunos: people.alunos
  };
- const match = r => !sit || (sit === "PENDENTE" && r.correcao_status !== "CONCLUIDA") || (sit === "CORRIGIDA" && r.correcao_status === "CONCLUIDA") ||
-  (sit === "DIVULGADA" && r.divulgado === 1) || (sit === "APROVADO" && r.resultado_status === "FINAL" && r.resultado_aprovado === 1) || (sit === "ABAIXO" && r.resultado_status === "FINAL" && r.resultado_aprovado === 0);
- const itens = rows.filter(match).slice(0, 300).map(r => ({
+ const sitSql = {PENDENTE: "COALESCE(t.correcao_status,'')<>'CONCLUIDA'", CORRIGIDA: "t.correcao_status='CONCLUIDA'", DIVULGADA: "r.status='FINAL' AND " + released,
+  APROVADO: "r.status='FINAL' AND r.aprovado=1", ABAIXO: "r.status='FINAL' AND r.aprovado=0"}[sit] ?? "1=1";
+ const sitArgs = sit === "DIVULGADA" ? [now] : [];
+ const listFrom = from + "LEFT JOIN classes c ON c.id=p.classe_id AND c.igreja_id=p.igreja_id LEFT JOIN avaliacao_resultados r ON r.avaliacao_id=t.avaliacao_id AND r.pessoa_id=t.pessoa_id AND r.igreja_id=t.igreja_id WHERE " + where + " AND " + sitSql;
+ const {page, size, offset} = pageOf(url);
+ const [count, rows] = await Promise.all([
+  env.DB.prepare("SELECT count(*) AS n " + listFrom).bind(...args, ...sitArgs).first(),
+  env.DB.prepare("SELECT t.id,t.avaliacao_id,t.pessoa_id,t.numero,t.status,t.finalizada_em,t.finalizacao,t.correcao_status,t.pendentes,t.nota,t.percentual,t.aprovado," +
+   "a.titulo,p.nome AS aluno_nome,p.classe_id,c.nome AS classe_nome,r.tentativa_id AS resultado_tentativa,CASE WHEN r.status='FINAL' AND " + released + " THEN 1 ELSE 0 END AS divulgado " +
+   listFrom + " ORDER BY (COALESCE(t.correcao_status,'')<>'CONCLUIDA') DESC,t.finalizada_em DESC,t.id LIMIT ? OFFSET ?").bind(now, ...args, ...sitArgs, size, offset).all()
+ ]);
+ const itens = rows.results.map(r => ({
   tentativa_id: r.id, avaliacao_id: r.avaliacao_id, avaliacao: r.titulo, aluno_id: r.pessoa_id, aluno: r.aluno_nome, classe_id: r.classe_id, classe: r.classe_nome,
   numero: r.numero, status: r.status, finalizacao: r.finalizacao, finalizada_em: r.finalizada_em, correcao_status: r.correcao_status ?? "PENDENTE",
   pendentes: r.pendentes, nota: r.nota, percentual: r.percentual, aprovado: r.correcao_status === "CONCLUIDA" ? r.aprovado : null,
   considerada_no_resultado: r.resultado_tentativa === r.id, divulgado: r.divulgado === 1
  }));
- // Opções de filtro dentro do escopo do usuário.
- const optArgs = [church];
- const optScope = scopeSql(scope, actor, optArgs);
- const options = (await env.DB.prepare("SELECT DISTINCT a.id AS avaliacao_id,a.titulo,p.id AS aluno_id,p.nome AS aluno,c.id AS classe_id,c.nome AS classe FROM avaliacao_tentativas t JOIN avaliacoes a ON a.id=t.avaliacao_id AND a.igreja_id=t.igreja_id JOIN pessoas p ON p.id=t.pessoa_id AND p.igreja_id=t.igreja_id LEFT JOIN classes c ON c.id=p.classe_id AND c.igreja_id=p.igreja_id WHERE t.igreja_id=? AND t.status IN " + FINISHED + " AND " + optScope + " LIMIT 2000").bind(...optArgs).all()).results;
- const uniq = (key, label) => [...new Map(options.filter(o => o[key]).map(o => [o[key], {id: o[key], nome: o[label]}])).values()].sort((x, y) => String(x.nome).localeCompare(String(y.nome), "pt-BR"));
- return reply({indicadores, itens, filtros: filters, opcoes: {avaliacoes: uniq("avaliacao_id", "titulo"), classes: uniq("classe_id", "classe"), alunos: uniq("aluno_id", "aluno")}});
+ // Opções de filtro dentro do escopo do usuário (agrupadas no banco).
+ const optArgs = () => { const a = [church]; return [a, scopeSql(scope, a)]; };
+ const opt = async (select, group) => { const [a, sc] = optArgs(); return (await env.DB.prepare("SELECT " + select + " " + from + "LEFT JOIN classes c ON c.id=p.classe_id AND c.igreja_id=p.igreja_id WHERE t.igreja_id=? AND t.status IN " + FINISHED + " AND " + sc + " GROUP BY " + group + " ORDER BY nome COLLATE NOCASE LIMIT 1000").bind(...a).all()).results; };
+ const [optA, optC, optP] = await Promise.all([opt("a.id AS id,a.titulo AS nome", "a.id"), opt("c.id AS id,c.nome AS nome", "c.id"), opt("p.id AS id,p.nome AS nome", "p.id")]);
+ return reply({indicadores, itens, total: count.n, pagina: page, por_pagina: size, tem_mais: offset + itens.length < count.n, filtros: filters,
+  opcoes: {avaliacoes: optA, classes: optC.filter(c => c.id), alunos: optP}});
 }
 
 async function loadAttemptForManager(env, actor, scope, attemptId) {
@@ -203,7 +215,7 @@ async function loadAttemptForManager(env, actor, scope, attemptId) {
  const t = await env.DB.prepare("SELECT t.*,p.nome AS aluno_nome,p.classe_id,c.nome AS classe_nome FROM avaliacao_tentativas t JOIN pessoas p ON p.id=t.pessoa_id AND p.igreja_id=t.igreja_id LEFT JOIN classes c ON c.id=p.classe_id AND c.igreja_id=p.igreja_id WHERE t.igreja_id=? AND t.id=?").bind(church, attemptId).first();
  if (!t) return null;
  const assessment = await env.DB.prepare("SELECT * FROM avaliacoes WHERE igreja_id=? AND id=?").bind(church, t.avaliacao_id).first();
- if (!assessment || !studentInScope(scope, assessment, actor, t.classe_id)) return null;
+ if (!assessment || !studentInScope(scope, t.classe_id)) return null;
  return {t, assessment};
 }
 
@@ -238,7 +250,7 @@ async function attemptGradingView(env, actor, scope, attemptId) {
  }));
  // Navegação entre alunos da mesma avaliação, respeitando o escopo.
  const navArgs = [church, t.avaliacao_id];
- const nav = (await env.DB.prepare("SELECT t.id,t.correcao_status,p.nome FROM avaliacao_tentativas t JOIN avaliacoes a ON a.id=t.avaliacao_id AND a.igreja_id=t.igreja_id JOIN pessoas p ON p.id=t.pessoa_id AND p.igreja_id=t.igreja_id WHERE t.igreja_id=? AND t.avaliacao_id=? AND t.status IN " + FINISHED + " AND " + scopeSql(scope, actor, navArgs) + " ORDER BY p.nome COLLATE NOCASE,t.numero").bind(...navArgs).all()).results;
+ const nav = (await env.DB.prepare("SELECT t.id,t.correcao_status,p.nome FROM avaliacao_tentativas t JOIN avaliacoes a ON a.id=t.avaliacao_id AND a.igreja_id=t.igreja_id JOIN pessoas p ON p.id=t.pessoa_id AND p.igreja_id=t.igreja_id WHERE t.igreja_id=? AND t.avaliacao_id=? AND t.status IN " + FINISHED + " AND " + scopeSql(scope, navArgs) + " ORDER BY p.nome COLLATE NOCASE,t.numero").bind(...navArgs).all()).results;
  const pos = nav.findIndex(n => n.id === attemptId);
  const pendingAfter = [...nav.slice(pos + 1), ...nav.slice(0, Math.max(0, pos))].find(n => n.correcao_status !== "CONCLUIDA");
  const settings = settingsOf(snap, assessment);
@@ -359,7 +371,7 @@ async function assessmentResults(env, actor, scope, found) {
  const church = actor.igreja_id, a = found.row, now = new Date().toISOString();
  const snap = await snapshotOf(env, church, a.versao_publicada_id);
  const args = [church, a.id];
- const people = (await env.DB.prepare("SELECT r.*,p.nome AS aluno_nome,c.nome AS classe_nome,(SELECT count(*) FROM avaliacao_tentativas t WHERE t.avaliacao_id=r.avaliacao_id AND t.pessoa_id=r.pessoa_id AND t.status IN " + FINISHED + ") AS entregues,(SELECT count(*) FROM avaliacao_tentativas t WHERE t.avaliacao_id=r.avaliacao_id AND t.pessoa_id=r.pessoa_id AND t.status IN " + FINISHED + " AND t.correcao_status<>'CONCLUIDA') AS pendentes FROM avaliacao_resultados r JOIN avaliacoes a ON a.id=r.avaliacao_id AND a.igreja_id=r.igreja_id JOIN pessoas p ON p.id=r.pessoa_id AND p.igreja_id=r.igreja_id LEFT JOIN classes c ON c.id=p.classe_id AND c.igreja_id=p.igreja_id WHERE r.igreja_id=? AND r.avaliacao_id=? AND " + scopeSql(scope, actor, args) + " ORDER BY p.nome COLLATE NOCASE").bind(...args).all()).results;
+ const people = (await env.DB.prepare("SELECT r.*,p.nome AS aluno_nome,c.nome AS classe_nome,(SELECT count(*) FROM avaliacao_tentativas t WHERE t.avaliacao_id=r.avaliacao_id AND t.pessoa_id=r.pessoa_id AND t.status IN " + FINISHED + ") AS entregues,(SELECT count(*) FROM avaliacao_tentativas t WHERE t.avaliacao_id=r.avaliacao_id AND t.pessoa_id=r.pessoa_id AND t.status IN " + FINISHED + " AND t.correcao_status<>'CONCLUIDA') AS pendentes FROM avaliacao_resultados r JOIN avaliacoes a ON a.id=r.avaliacao_id AND a.igreja_id=r.igreja_id JOIN pessoas p ON p.id=r.pessoa_id AND p.igreja_id=r.igreja_id LEFT JOIN classes c ON c.id=p.classe_id AND c.igreja_id=p.igreja_id WHERE r.igreja_id=? AND r.avaliacao_id=? AND " + scopeSql(scope, args) + " ORDER BY p.nome COLLATE NOCASE").bind(...args).all()).results;
  const reached = releaseReached(a, now);
  const annulments = (await env.DB.prepare("SELECT an.questao_id,an.politica,an.justificativa,an.created_at,an.resumo_json,p.nome AS autor FROM avaliacao_anulacoes an LEFT JOIN pessoas p ON p.id=an.autor_id AND p.igreja_id=an.igreja_id WHERE an.igreja_id=? AND an.avaliacao_id=? ORDER BY an.created_at").bind(church, a.id).all()).results;
  const finals = people.filter(r => r.status === "FINAL");

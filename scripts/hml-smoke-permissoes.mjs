@@ -232,6 +232,26 @@ try {
  }
  const gLive = await call("prof", "GET", G);
  if (gLive.body.situacao === "DISPONIVEL") await call("prof", "POST", G + "/encerrar", {versao: gLive.body.versao, confirmacao: true});
+ // Missão 07: inteligência pedagógica, ranking e exportações (somente leitura; nenhuma configuração é alterada)
+ {
+  const AN = "/api/avaliacoes/analises/";
+  const aId = gNew.body.id;
+  const panel = await call("prof", "GET", AN + "painel?avaliacao_id=" + aId);
+  check("painel pedagógico calcula o resultado final da avaliação corrigida", panel.status === 200 && panel.body.indicadores?.resultados_finais === 1 && panel.body.indicadores?.media_geral === 100 && !!panel.body.denominadores?.taxa_participacao, "HTTP " + panel.status + " " + JSON.stringify(panel.body.indicadores ?? panel.body));
+  const [cls, qs, rk] = await Promise.all([call("admin", "GET", AN + "classes"), call("prof", "GET", AN + "questoes?avaliacao_id=" + aId), call("admin", "GET", "/api/avaliacoes/ranking")]);
+  check("análise por classe, de questões e ranking respondem", cls.status === 200 && Array.isArray(cls.body.classes) && qs.status === 200 && qs.body.itens?.length === 2 && rk.status === 200 && rk.body.criterios?.length >= 5, "HTTP " + cls.status + "/" + qs.status + "/" + rk.status);
+  const alunoRk = await call("aluno", "GET", "/api/avaliacoes/ranking");
+  check("aluno não acessa análises e o ranking não expõe dados sem autorização", (await call("aluno", "GET", AN + "painel")).status === 403 && (alunoRk.status === 403 || !/aluno_id|pessoa_id/.test(JSON.stringify(alunoRk.body))), "HTTP " + alunoRk.status);
+  check("outra igreja não acessa as análises desta avaliação", (await call("adminB", "GET", AN + "painel?avaliacao_id=" + aId)).status === 404);
+  const pdf = await fetch(target + "/api/avaliacoes/relatorios/avaliacao?formato=pdf&avaliacao_id=" + aId, {redirect: "error", headers: {Cookie: "__Host-ebd_session=" + tokens.admin}});
+  const pdfHead = new TextDecoder().decode(new Uint8Array(await pdf.arrayBuffer()).slice(0, 8));
+  const xlsx = await fetch(target + "/api/avaliacoes/relatorios/avaliacao?formato=xlsx&avaliacao_id=" + aId, {redirect: "error", headers: {Cookie: "__Host-ebd_session=" + tokens.admin}});
+  const xlsxHead = new Uint8Array(await xlsx.arrayBuffer()).slice(0, 2);
+  check("exportação PDF e XLSX para o administrador", pdf.status === 200 && pdfHead.startsWith("%PDF-") && xlsx.status === 200 && xlsxHead[0] === 0x50 && xlsxHead[1] === 0x4b, "HTTP " + pdf.status + "/" + xlsx.status);
+  check("professor não exporta relatórios", (await call("prof", "GET", "/api/avaliacoes/relatorios/avaliacao?formato=pdf&avaliacao_id=" + aId)).status === 403);
+  const page = await call("admin", "GET", "/api/avaliacoes/correcoes?por_pagina=10");
+  check("central de correção paginada, com total e indicadores por agregação", page.status === 200 && Number.isInteger(page.body.total) && page.body.itens?.length <= 10 && page.body.indicadores?.entregues === page.body.total, "HTTP " + page.status);
+ }
  check("sem sessão a API responde 401", (await fetch(target + "/api/avaliacoes")).status === 401);
  check("origem estranha é recusada", (await call("admin", "POST", "/api/avaliacoes", input, {Origin: "https://malicioso.example"})).status === 403);
 

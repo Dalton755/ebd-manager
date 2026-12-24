@@ -288,11 +288,18 @@ export const ASSESSMENT_COLUMNS_M06 = [
  ["avaliacao_resultados", "tentativas", "INTEGER"]
 ];
 
-export const ASSESSMENT_COLUMNS = [...ASSESSMENT_COLUMNS_M02, ...ASSESSMENT_COLUMNS_M04, ...ASSESSMENT_COLUMNS_M06];
+// Missão 07: configuração do ranking (a visibilidade para alunos reaproveita ranking_visivel_alunos).
+export const ASSESSMENT_COLUMNS_M07 = [
+ ["avaliacao_configuracoes", "ranking_habilitado", "INTEGER NOT NULL DEFAULT 1 CHECK(ranking_habilitado IN (0,1))"],
+ ["avaliacao_configuracoes", "ranking_posicoes", "INTEGER NOT NULL DEFAULT 10 CHECK(ranking_posicoes BETWEEN 3 AND 100)"]
+];
+
+export const ASSESSMENT_COLUMNS = [...ASSESSMENT_COLUMNS_M02, ...ASSESSMENT_COLUMNS_M04, ...ASSESSMENT_COLUMNS_M06, ...ASSESSMENT_COLUMNS_M07];
 const addColumn = ([table, column, definition]) => "ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition;
 export const ASSESSMENT_COLUMN_STATEMENTS = ASSESSMENT_COLUMNS_M02.map(addColumn);
 export const ASSESSMENT_COLUMN_STATEMENTS_M04 = ASSESSMENT_COLUMNS_M04.map(addColumn);
 export const ASSESSMENT_COLUMN_STATEMENTS_M06 = ASSESSMENT_COLUMNS_M06.map(addColumn);
+export const ASSESSMENT_COLUMN_STATEMENTS_M07 = ASSESSMENT_COLUMNS_M07.map(addColumn);
 
 export const ASSESSMENT_INDEXES_M02 = [
  "CREATE INDEX IF NOT EXISTS idx_avaliacao_questoes_banco_lista ON avaliacao_questoes(igreja_id,no_banco,arquivada_em,updated_at)",
@@ -455,6 +462,14 @@ export const ASSESSMENT_GRADING_SCHEMA = [
 "CREATE INDEX IF NOT EXISTS idx_avaliacao_tentativas_correcao ON avaliacao_tentativas(igreja_id,status,correcao_status)"
 ];
 
+// Missão 07: índices para as agregações de inteligência pedagógica (indicadores, ranking, análise de questões e central paginada).
+export const ASSESSMENT_ANALYTICS_INDEXES = [
+ "CREATE INDEX IF NOT EXISTS idx_avaliacao_resultados_status ON avaliacao_resultados(igreja_id,status,avaliacao_id)",
+ "CREATE INDEX IF NOT EXISTS idx_avaliacao_resultados_pessoa ON avaliacao_resultados(igreja_id,pessoa_id,status)",
+ "CREATE INDEX IF NOT EXISTS idx_avaliacao_tentativas_avaliacao ON avaliacao_tentativas(igreja_id,avaliacao_id,status,pessoa_id)",
+ "CREATE INDEX IF NOT EXISTS idx_avaliacao_correcao_itens_tentativa ON avaliacao_correcao_itens(igreja_id,tentativa_id)"
+];
+
 let ready = false;
 
 async function ensureColumns(env) {
@@ -469,7 +484,7 @@ async function ensureColumns(env) {
   try { await env.DB.prepare("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition).run(); }
   catch (e) { if (!/duplicate column/i.test(String(e?.message))) throw e; } // outra instância já adicionou
  }
- await env.DB.batch([...ASSESSMENT_INDEXES_M02, ...ASSESSMENT_IMPORT_SCHEMA, ...ASSESSMENT_LIFECYCLE_SCHEMA, ...ASSESSMENT_GRADING_SCHEMA].map(sql => env.DB.prepare(sql)));
+ await env.DB.batch([...ASSESSMENT_INDEXES_M02, ...ASSESSMENT_IMPORT_SCHEMA, ...ASSESSMENT_LIFECYCLE_SCHEMA, ...ASSESSMENT_GRADING_SCHEMA, ...ASSESSMENT_ANALYTICS_INDEXES].map(sql => env.DB.prepare(sql)));
 }
 
 export async function ensureAssessmentSchema(env) {

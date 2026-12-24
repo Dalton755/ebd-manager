@@ -728,6 +728,17 @@ CREATE TRIGGER IF NOT EXISTS trg_avaliacao_respostas_entregues_sem_update BEFORE
 CREATE TRIGGER IF NOT EXISTS trg_avaliacao_respostas_entregues_sem_delete BEFORE DELETE ON avaliacao_respostas WHEN EXISTS (SELECT 1 FROM avaliacao_tentativas t WHERE t.id=OLD.tentativa_id AND t.status<>'EM_ANDAMENTO') BEGIN SELECT RAISE(ABORT,'resposta entregue e imutavel'); END;
 CREATE INDEX IF NOT EXISTS idx_avaliacao_tentativas_correcao ON avaliacao_tentativas(igreja_id,status,correcao_status);
 
+-- >>> 0020_avaliacoes_analises.sql
+-- EBD Manager: Avaliações, Missão 07 (inteligência pedagógica, ranking e relatórios).
+-- Não destrutiva: somente ADD COLUMN com valor padrão e CREATE INDEX IF NOT EXISTS. Nenhum dado é alterado ou removido.
+-- Fonte única: worker/assessment-schema.mjs (o Worker aplica as mesmas estruturas sob demanda quando faltarem).
+ALTER TABLE avaliacao_configuracoes ADD COLUMN ranking_habilitado INTEGER NOT NULL DEFAULT 1 CHECK(ranking_habilitado IN (0,1));
+ALTER TABLE avaliacao_configuracoes ADD COLUMN ranking_posicoes INTEGER NOT NULL DEFAULT 10 CHECK(ranking_posicoes BETWEEN 3 AND 100);
+CREATE INDEX IF NOT EXISTS idx_avaliacao_resultados_status ON avaliacao_resultados(igreja_id,status,avaliacao_id);
+CREATE INDEX IF NOT EXISTS idx_avaliacao_resultados_pessoa ON avaliacao_resultados(igreja_id,pessoa_id,status);
+CREATE INDEX IF NOT EXISTS idx_avaliacao_tentativas_avaliacao ON avaliacao_tentativas(igreja_id,avaliacao_id,status,pessoa_id);
+CREATE INDEX IF NOT EXISTS idx_avaliacao_correcao_itens_tentativa ON avaliacao_correcao_itens(igreja_id,tentativa_id);
+
 CREATE TABLE IF NOT EXISTS d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);
 INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0001_core.sql');
 INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0002_join_rate_limit.sql');
@@ -746,3 +757,4 @@ INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0016_avaliacoes_questoes.sql'
 INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0017_avaliacoes_importacoes.sql');
 INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0018_avaliacoes_ciclo.sql');
 INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0019_avaliacoes_correcao.sql');
+INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0020_avaliacoes_analises.sql');

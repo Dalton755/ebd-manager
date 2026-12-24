@@ -63,6 +63,8 @@ import { AssessmentFormPage } from "@/modules/assessments/pages/AssessmentFormPa
 import { AssessmentPublishPage } from "@/modules/assessments/pages/AssessmentPublishPage";
 import { GradingDashboardPage } from "@/modules/assessments/pages/GradingDashboardPage";
 import { GradingAttemptPage } from "@/modules/assessments/pages/GradingAttemptPage";
+import { AnalyticsClassesPage, AnalyticsDashboardPage, AnalyticsQuestionsPage, AnalyticsStudentsPage, StudentProfilePage } from "@/modules/assessments/pages/AnalyticsPages";
+import { RankingPage } from "@/modules/assessments/pages/RankingPage";
 import { AssessmentResultsPage } from "@/modules/assessments/pages/AssessmentResultsPage";
 import { StudentResultPage, StudentResultsListPage } from "@/modules/assessments/pages/StudentResultsPages";
 import { AssessmentDetailPage } from "@/modules/assessments/pages/AssessmentDetailPage";
@@ -680,6 +682,30 @@ export const router = createBrowserRouter([
             {
                 path: "avaliacoes/correcoes/:tid",
                 element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><GradingAttemptPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/analises",
+                element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><AnalyticsDashboardPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/analises/classes",
+                element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><AnalyticsClassesPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/analises/alunos",
+                element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><AnalyticsStudentsPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/analises/alunos/:id",
+                element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><StudentProfilePage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/analises/questoes",
+                element: <PermissionRoute permission="GERENCIAR_AVALIACOES"><AnalyticsQuestionsPage /></PermissionRoute>,
+            },
+            {
+                path: "avaliacoes/ranking",
+                element: <PermissionRoute permission="VER_AVALIACOES"><RankingPage /></PermissionRoute>,
             },
             {
                 path: "avaliacoes/resultados",

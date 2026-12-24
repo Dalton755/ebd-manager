@@ -20,6 +20,7 @@ export function GradingDashboardPage() {
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [showFilters, setShowFilters] = useState(false);
+  const [more, setMore] = useState<{ itens: DashboardItem[]; pagina: number; tem_mais: boolean; loading: boolean }>({ itens: [], pagina: 1, tem_mais: false, loading: false });
   const query = useMemo(() => {
     const q = new URLSearchParams();
     for (const k of FILTER_KEYS) {
@@ -33,10 +34,21 @@ export function GradingDashboardPage() {
   useEffect(() => {
     let active = true;
     GradingService.dashboard(new URLSearchParams(query))
-      .then(d => { if (active) { setData(d); setError(""); } })
+      .then(d => { if (active) { setData(d); setMore({ itens: [], pagina: d.pagina, tem_mais: d.tem_mais, loading: false }); setError(""); } })
       .catch(e => { if (active) setError(errorText(e)); });
     return () => { active = false; };
   }, [query, revision]);
+
+  // Carrega a próxima página mantendo os mesmos filtros.
+  const loadMore = () => {
+    const q = new URLSearchParams(query);
+    q.set("pagina", String(more.pagina + 1));
+    setMore(m => ({ ...m, loading: true }));
+    GradingService.dashboard(q)
+      .then(d => setMore(m => ({ itens: [...m.itens, ...d.itens], pagina: d.pagina, tem_mais: d.tem_mais, loading: false })))
+      .catch(e => { setMore(m => ({ ...m, loading: false })); setError(errorText(e)); });
+  };
+  const items = data ? [...data.itens, ...more.itens] : [];
 
   const set = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -103,10 +115,16 @@ export function GradingDashboardPage() {
       {data && !data.itens.length && (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">Nenhuma entrega encontrada com estes filtros.</div>
       )}
-      {data && !!data.itens.length && (
-        <ul className="grid gap-2.5 lg:grid-cols-2" aria-label="Entregas">
-          {data.itens.map(item => <Row key={item.tentativa_id} item={item} back={back} />)}
-        </ul>
+      {data && !!items.length && (
+        <>
+          <ul className="grid gap-2.5 lg:grid-cols-2" aria-label="Entregas">
+            {items.map(item => <Row key={item.tentativa_id} item={item} back={back} />)}
+          </ul>
+          <div className="flex flex-col items-center gap-2 pt-1 text-sm text-slate-500">
+            <p aria-live="polite">Mostrando {items.length.toLocaleString("pt-BR")} de {data.total.toLocaleString("pt-BR")} entregas</p>
+            {more.tem_mais && <button type="button" className={secondaryButton} onClick={loadMore} disabled={more.loading}>{more.loading ? "Carregando..." : "Carregar mais"}</button>}
+          </div>
+        </>
       )}
     </div>
   );

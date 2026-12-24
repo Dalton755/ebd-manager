@@ -19,7 +19,8 @@ export type DashboardItem = {
   pendentes: number | null; nota: number | null; percentual: number | null; aprovado: number | null; considerada_no_resultado: boolean; divulgado: boolean;
 };
 export type Option = { id: string; nome: string };
-export type Dashboard = { indicadores: Indicators; itens: DashboardItem[]; opcoes: { avaliacoes: Option[]; classes: Option[]; alunos: Option[] } };
+// Missão 07: indicadores por agregação no banco e lista paginada (sem os tetos de 300 entregas e 1.000 registros).
+export type Dashboard = { indicadores: Indicators; itens: DashboardItem[]; total: number; pagina: number; por_pagina: number; tem_mais: boolean; opcoes: { avaliacoes: Option[]; classes: Option[]; alunos: Option[] } };
 
 export type GradingItem = {
   questao_id: string; numero: number; tipo: QuestionType; maximo: number; pontuacao: number | null; automatica: number | null;
